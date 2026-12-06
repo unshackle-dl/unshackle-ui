@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { focusManager, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, errorMessage } from '$lib/api/client';
 import { useJobEvents } from '$lib/api/jobEvents';
 import Badge from '$lib/components/Badge';
@@ -11,7 +11,7 @@ import Icon from '$lib/components/Icon';
 import InputPrompt from '$lib/components/InputPrompt';
 import { Notice } from '$lib/components/JobPromptModal';
 import QrCode from '$lib/components/QrCode';
-import { isActive, isFinished, isQueued, jobView } from '$lib/job';
+import { isActive, isFinished, isQueued, jobView, pollDelay } from '$lib/job';
 import { useMask } from '$lib/stores/incognito';
 
 export const Route = createFileRoute('/downloads')({ component: Downloads });
@@ -40,19 +40,32 @@ function Downloads() {
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [busy, setBusy] = useState<Set<string>>(new Set());
 
+	// Read by refetchInterval: `streaming` is only known after the query, and the last
+	// fetch time is not in the query state.
+	const streamingRef = useRef(false);
+	const lastFetchRef = useRef(0);
+
 	// The filters are part of the query key, so changing one refetches on its own, and a
 	// slow response for a dropped key can never overwrite the current one.
 	const query = useQuery({
 		queryKey: ['jobs', statusFilter, serviceFilter, sortBy, sortOrder],
 		queryFn: () =>
-			api.jobs({
-				status: statusFilter ?? undefined,
-				service: serviceFilter ?? undefined,
-				sort_by: sortBy,
-				sort_order: sortOrder,
-				full: true
-			}),
-		refetchInterval: false,
+			api
+				.jobs({
+					status: statusFilter ?? undefined,
+					service: serviceFilter ?? undefined,
+					sort_by: sortBy,
+					sort_order: sortOrder,
+					full: true
+				})
+				.finally(() => (lastFetchRef.current = Date.now())),
+		// No timer while a fetch runs or waits offline (its end restarts the interval) or while
+		// the tab is hidden (showing it refetches), so a passed deadline never ticks at 1 ms.
+		refetchInterval: (q) =>
+			q.state.fetchStatus === 'idle' &&
+			focusManager.isFocused() &&
+			pollDelay(streamingRef.current, lastFetchRef.current),
+		refetchOnWindowFocus: true,
 		placeholderData: (prev) => prev
 	});
 	const jobs = query.data ?? null;
@@ -62,11 +75,8 @@ function Downloads() {
 		(jobs ?? []).filter((j) => isActive(j.status)).map((j) => j.job_id)
 	);
 
-	const refetch = query.refetch;
-	useEffect(() => {
-		const id = setInterval(() => void refetch(), streaming ? 10000 : 2000);
-		return () => clearInterval(id);
-	}, [streaming, refetch]);
+	// Set during render so the options update after this commit picks up the new period.
+	streamingRef.current = streaming;
 
 	// Services seen across polls, so the chip row survives an active service filter.
 	const [seenServices, setSeenServices] = useState<string[]>([]);

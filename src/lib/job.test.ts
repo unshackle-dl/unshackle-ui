@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import {
+	environmentManager,
+	focusManager,
+	onlineManager,
+	QueryClient,
+	QueryObserver
+} from '@tanstack/react-query';
+import { test, vi } from 'vitest';
 import type { Job } from './api/types.ts';
-import { isActive, isFinished, isRetryable, jobView, tone } from './job.ts';
+import { isActive, isFinished, isRetryable, jobView, pollDelay, tone } from './job.ts';
 
 const job = (over: Partial<Job>): Job => ({ job_id: 'j1', status: 'queued', ...over });
 
@@ -77,4 +84,79 @@ test('jobView surfaces the running part from current_title', () => {
 	assert.equal(v.episodes?.done.size, 1);
 	assert.equal(v.current, 'S01E01.2');
 	assert.ok(v.episodes?.wanted.includes('S01E01.2'));
+});
+
+test('pollDelay counts the period from the last fetch', () => {
+	assert.equal(pollDelay(false, 0, 0), 2000);
+	assert.equal(pollDelay(true, 0, 0), 10_000);
+	assert.equal(pollDelay(true, 0, 7000), 3000);
+	assert.equal(pollDelay(false, 0, 60_000), 1);
+	// A clock stepped back an hour still polls within one period.
+	assert.equal(pollDelay(false, 3_600_000, 0), 2000);
+});
+
+// Wired as src/routes/downloads.tsx wires it, against the real QueryObserver.
+test('the jobs poll lets slow responses land, survives streamed writes and idles when hidden or offline', async () => {
+	vi.useFakeTimers();
+	// Node has no window, so Query would treat it as a server and never start the interval.
+	environmentManager.setIsServer(() => false);
+	const client = new QueryClient();
+	// Subscribes to the focus and online managers, as QueryClientProvider does in the app.
+	client.mount();
+	let streaming = false;
+	let lastFetch = 0;
+	let calls = 0;
+	const observer = new QueryObserver<{ n: number; patched?: boolean }>(client, {
+		queryKey: ['jobs'],
+		// Each response takes 3 s, longer than the 2 s period.
+		queryFn: () =>
+			new Promise<{ n: number }>((r) => setTimeout(r, 3000, { n: ++calls })).finally(
+				() => (lastFetch = Date.now())
+			),
+		refetchInterval: (q) =>
+			q.state.fetchStatus === 'idle' && focusManager.isFocused() && pollDelay(streaming, lastFetch),
+		refetchOnWindowFocus: true
+	});
+	const unsubscribe = observer.subscribe(() => {});
+	try {
+		await vi.advanceTimersByTimeAsync(3000);
+		assert.deepEqual(observer.getCurrentResult().data, { n: 1 });
+		// The next fetch starts 2 s after the last one ended and is not cancelled by later ticks.
+		await vi.advanceTimersByTimeAsync(5000);
+		assert.deepEqual(observer.getCurrentResult().data, { n: 2 });
+
+		// A streamed event every 500 ms writes the cache; the 10 s poll still runs.
+		streaming = true;
+		const sse = setInterval(
+			() => client.setQueryData<{ n: number }>(['jobs'], (d) => d && { ...d, patched: true }),
+			500
+		);
+		await vi.advanceTimersByTimeAsync(13_500);
+		clearInterval(sse);
+		assert.equal(calls, 3);
+
+		focusManager.setFocused(false);
+		await vi.advanceTimersByTimeAsync(60_000);
+		assert.equal(calls, 3);
+		// Showing the tab again fetches at once.
+		focusManager.setFocused(undefined);
+		await vi.advanceTimersByTimeAsync(0);
+		assert.equal(calls, 4);
+		await vi.advanceTimersByTimeAsync(3000);
+
+		// Offline, the next poll parks as a paused fetch; no interval spins while it waits.
+		onlineManager.setOnline(false);
+		await vi.advanceTimersByTimeAsync(10_000);
+		assert.equal(observer.getCurrentResult().fetchStatus, 'paused');
+		const fetchSpy = vi.spyOn(client.getQueryCache().find({ queryKey: ['jobs'] })!, 'fetch');
+		await vi.advanceTimersByTimeAsync(1000);
+		assert.equal(fetchSpy.mock.calls.length, 0);
+	} finally {
+		onlineManager.setOnline(true);
+		focusManager.setFocused(undefined);
+		environmentManager.setIsServer(() => typeof window === 'undefined');
+		unsubscribe();
+		client.unmount();
+		vi.useRealTimers();
+	}
 });

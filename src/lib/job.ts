@@ -15,6 +15,17 @@ export const isFinished = (status: string | undefined) => !isActive(status); // 
 export const isRetryable = (status: string | undefined) => RETRYABLE.includes(lc(status));
 export const isQueued = (status: string | undefined) => lc(status) === 'queued';
 
+/**
+ * Milliseconds until the next Downloads poll: 2 s after the last fetch ended, or 10 s while
+ * job events stream. TanStack Query restarts refetchInterval on every cache write, and each
+ * streamed event is one, so the delay counts from the last fetch, not from now. The cap at
+ * one period keeps a clock that jumps back from stopping the poll.
+ */
+export function pollDelay(streaming: boolean, lastFetchAt: number, now = Date.now()): number {
+	const period = streaming ? 10_000 : 2_000;
+	return Math.min(period, Math.max(1, period - (now - lastFetchAt)));
+}
+
 export function tone(status: string | undefined): Tone {
 	const s = lc(status);
 	if (s === 'completed' || s === 'done' || s === 'success') return 'green';

@@ -124,6 +124,8 @@ function Browse() {
 							value={service}
 							onChange={(e) => {
 								setService(e.target.value);
+								// The results belong to the old service, and their links would open them under the new one.
+								search.reset();
 								setProfile('');
 								setProxy('');
 								setNoProxy(false);
