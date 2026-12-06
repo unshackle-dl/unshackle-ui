@@ -178,17 +178,17 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
 	if (!s) {
 		return (
 			<Overlay onClose={onClose} label="Tracking configuration">
-				<div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
-					{q.error ? (
-						<>
-							<Icon name="alert" size={16} /> {trackingErrorMessage(q.error)}
-						</>
-					) : (
-						<>
-							<Icon name="loader" size={16} spin /> Loading configuration…
-						</>
-					)}
-				</div>
+				{q.error ? (
+					// role="alert": a 401 here is the whole dialog, so screen readers should hear it.
+					<p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
+						<Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+						{trackingErrorMessage(q.error)}
+					</p>
+				) : (
+					<div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
+						<Icon name="loader" size={16} spin /> Loading configuration…
+					</div>
+				)}
 			</Overlay>
 		);
 	}
@@ -325,7 +325,7 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
 					source: s.api_key.source,
 					initial: '',
 					placeholder: s.api_key.set ? 'configured (type to replace)' : 'not set',
-					hint: 'Sent as X-Secret-Key on poll requests. Never shown back here.'
+					hint: 'Sent as X-Secret-Key on poll requests. Never shown back here. This dialog then needs the same key on the Settings page.'
 				})}
 				{field('intervalMs', 'Check interval (minutes)', {
 					type: 'number',

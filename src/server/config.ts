@@ -91,12 +91,15 @@ function urlOv(v: string | undefined, fallback: string): string {
 	return v.replace(/\/+$/, '');
 }
 
+/** UNSHACKLE_API_KEY alone, before any web override. The settings route also accepts it. */
+export const envApiKey = (): string => (process.env.UNSHACKLE_API_KEY ?? '').trim();
+
 function merged(): ServerConfig {
 	const envSet = (process.env.UNSHACKLE_API_URL ?? '').trim() !== '';
 	return {
 		apiUrl: urlOv(overrides.apiUrl, url('UNSHACKLE_API_URL', 'http://localhost:8786')),
 		apiUrlConfigured: envSet || overrides.apiUrl !== undefined,
-		apiKey: overrides.apiKey ?? (process.env.UNSHACKLE_API_KEY ?? '').trim(),
+		apiKey: overrides.apiKey ?? envApiKey(),
 		dbPath: (process.env.TRACKING_DB_PATH ?? '').trim() || './data/tracking.db',
 		intervalMs: numOv(overrides.intervalMs, num('TRACKING_INTERVAL_MS', 6 * HOUR)),
 		staggerMs: numOv(overrides.staggerMs, num('TRACKING_STAGGER_MS', 30_000)),

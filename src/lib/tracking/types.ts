@@ -103,7 +103,8 @@ export interface SettingField<T = string> {
 
 /**
  * GET/PUT /api/tracking/settings. URL values sourced from env are redacted to their
- * host, and the API key is never echoed, only whether one is set.
+ * host, and the API key is never echoed, only whether one is set. With a server key set,
+ * both need it as X-Secret-Key, else 401 (src/server/owner.ts holdsServerKey).
  */
 export interface TrackingSettings {
 	api_url: SettingField;

@@ -23,6 +23,20 @@ function constantTimeEqual(a: string, b: string): boolean {
 	return timingSafeEqual(ab, bb);
 }
 
+/**
+ * Whether the request may read or change the server's own settings. Those include the
+ * upstream URL the poller sends the server's key to, so with a key in force only a caller
+ * that sends it gets in; with none there is nothing to steal, and the check is off. The env
+ * key also opens the gate after the dialog replaced it, so a key saved by mistake (or by
+ * someone else while none was set) is undone by editing env vars, which the web overrides
+ * would otherwise beat.
+ */
+export function holdsServerKey(request: Request, live: string, env: string): boolean {
+	if (live === '') return true;
+	const sent = request.headers.get('X-Secret-Key') ?? '';
+	return constantTimeEqual(sent, live) || (env !== '' && constantTimeEqual(sent, env));
+}
+
 /** Whether the calling key owns this record. A NULL stored owner stays shared. */
 export function owns(ownerKey: string | null, caller: string): boolean {
 	if (ownerKey === null) return true;

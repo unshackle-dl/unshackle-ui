@@ -15,8 +15,8 @@ const CLIENT = resolve(import.meta.dirname, 'dist/client');
 const app = (await import('./dist/server/server.js')).default;
 const port = Number(process.env.PORT) || 3000;
 // Loopback unless HOST says otherwise: the tracking routes have no login and act with the
-// server's API key. No Host-header allowlist, so DNS rebinding can still reach it; a later
-// change gates PUT /api/tracking/settings on the API key to close the key-exfiltration path.
+// server's API key. No Host-header allowlist, so DNS rebinding can still reach it; the
+// settings route asks for that API key (when one is set) so it cannot be redirected to leak it.
 const host = process.env.HOST || '127.0.0.1';
 
 // Set on every response, static or not: nothing here is meant to be framed (clickjacking)

@@ -56,6 +56,10 @@ TRACKING_WEBHOOK_URL=          # optional summary POST per check cycle
 
 Everything except `TRACKING_DB_PATH` is also editable live from the Tracking page's Settings dialog, which wins over the env vars. Tracked titles are scoped to the `X-Secret-Key` that created them.
 
+When the server has an API key (env or dialog), reading or changing these settings needs that same key: the dialog sends the browser's key from the **Settings** page, and a script sends it as `X-Secret-Key`. Otherwise the request gets a 401, so nobody who can reach the app can point the poller, and the key it sends, at another host. Replacing the key needs the old one. `UNSHACKLE_API_KEY` is accepted too, even after the dialog replaced it: if the browser's key differs from the server's, or a key was saved by mistake, set that env var, restart, and enter it on the **Settings** page.
+
+With no server key set, the settings stay open, as before: anyone who can reach the app can set the webhook URL, or save a key and lock you out of the dialog until you set `UNSHACKLE_API_KEY`. A `PUBLIC_UNSHACKLE_API_KEY` baked into the build is readable by anyone who can load the app, so it opens this gate too.
+
 The app's own `/api/*` refuses writes (POST, PUT, PATCH, DELETE) that a browser sends from another site, and every POST, PUT or PATCH needs `Content-Type: application/json`. Scripts and curl send neither `Origin` nor `Sec-Fetch-Site`, so they pass as long as they set that header. A reverse proxy in front of it must pass the browser's `Host` header through (nginx: `proxy_set_header Host $host;`), or plain-HTTP browser writes are refused.
 
 `TRACKING_WEBHOOK_URL` gets one JSON POST per cycle that found something: a twelve-episode drop is one notification, not twelve.

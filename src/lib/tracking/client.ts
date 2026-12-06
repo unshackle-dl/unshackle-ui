@@ -1,9 +1,12 @@
 // Browser client for the UI's OWN tracking routes.
 //
 // Same-origin on purpose: /api/tracking* is served by this app's Node process, not by
-// unshackle-live, so there is no base URL and no X-Secret-Key. Deliberately NOT routed
+// unshackle-live, so there is no base URL. Only the settings calls send X-Secret-Key: the
+// server scopes tracks by that header, and every existing track is owned by "anonymous", so
+// sending it on the other calls would hide them. Deliberately NOT routed
 // through $lib/api/client, which prefixes getSettings().apiUrl and would send these
 // requests to the external API instead.
+import { getSettings } from '$lib/config';
 import type {
 	SeedCode,
 	TrackingSettings,
@@ -61,6 +64,12 @@ const post = <T>(path: string, body: unknown): Promise<T> =>
 
 const id = (v: string) => encodeURIComponent(v);
 
+// The server gates its settings on its own upstream key (src/routes/api.tracking.settings.ts).
+const withKey = (): Record<string, string> => {
+	const key = getSettings().apiKey;
+	return key ? { 'X-Secret-Key': key } : {};
+};
+
 export interface TrackDetail {
 	track: TrackRecord;
 	items: TrackItem[];
@@ -83,12 +92,13 @@ export const tracking = {
 	/** Whole-server state: counts, poll freshness and the host the server itself polls. */
 	status: () => request<TrackingStatus>('/api/tracking/status'),
 
-	settings: () => request<TrackingSettings>('/api/tracking/settings'),
+	settings: () => request<TrackingSettings>('/api/tracking/settings', { headers: withKey() }),
 
 	/** Values set as given; null or '' reverts that setting to its env value. */
 	saveSettings: (patch: Record<string, string | number | null>) =>
 		request<TrackingSettings>('/api/tracking/settings', {
 			method: 'PUT',
+			headers: withKey(),
 			body: JSON.stringify(patch)
 		}),
 
