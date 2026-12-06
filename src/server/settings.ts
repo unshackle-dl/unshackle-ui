@@ -1,14 +1,13 @@
 // Web-editable server settings: raw override strings in the tracking db's meta table,
 // merged over env by src/server/config.ts. Absent row = use the env value.
-import type { TrackingSettings } from '$lib/tracking/types';
+import type { SettingSource, TrackingSettings } from '$lib/tracking/types';
 import {
 	applyOverrides,
 	config,
 	SETTING_ENV,
 	settingSources,
 	type Overrides,
-	type SettingKey,
-	type SettingSource
+	type SettingKey
 } from './config';
 import { getDb } from './db';
 import { restartPoller } from './poller';

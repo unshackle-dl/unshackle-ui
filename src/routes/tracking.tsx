@@ -214,15 +214,22 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
 				patch[k] = null;
 				continue;
 			}
-			if (k === 'intervalMs' || k === 'staggerMs') {
+			if (k === 'intervalMs') {
+				// The server rejects under a minute in ms; say it in the minutes the user typed.
 				const n = Number(v);
-				if (!Number.isFinite(n) || n <= 0) {
-					setError(
-						`${k === 'intervalMs' ? 'Check interval' : 'Stagger'} must be a positive number`
-					);
+				if (!Number.isFinite(n) || n < 1) {
+					setError('Check interval must be at least 1 minute, or blank to fall back to env.');
 					return;
 				}
-				patch[k] = Math.round(n * (k === 'intervalMs' ? 60_000 : 1000));
+				patch[k] = Math.round(n * 60_000);
+			} else if (k === 'staggerMs') {
+				// Test the rounded ms: 0.0004 s rounds to 0, which the server rejects in ms.
+				const ms = Math.round(Number(v) * 1000);
+				if (!Number.isFinite(ms) || ms <= 0) {
+					setError('Stagger must be a positive number');
+					return;
+				}
+				patch[k] = ms;
 			} else {
 				patch[k] = v;
 			}
@@ -251,6 +258,7 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
 			placeholder: string;
 			hint: string;
 			type?: 'text' | 'password' | 'number';
+			min?: number;
 			redact?: boolean;
 		}
 	) => (
@@ -267,7 +275,7 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
 			<input
 				id={`cfg-${k}`}
 				type={opts.type ?? 'text'}
-				{...(opts.type === 'number' ? { step: 'any', min: 0 } : {})}
+				{...(opts.type === 'number' ? { step: 'any', min: opts.min ?? 0 } : {})}
 				value={draft[k] ?? opts.initial}
 				onChange={(e) => edit(k, e.target.value)}
 				placeholder={opts.placeholder}
@@ -328,6 +336,7 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
 				})}
 				{field('intervalMs', 'Check interval (minutes)', {
 					type: 'number',
+					min: 1,
 					source: s.interval_ms.source,
 					initial: s.interval_ms.source === 'web' ? String(s.interval_ms.value / 60_000) : '',
 					placeholder: String(s.interval_ms.value / 60_000),

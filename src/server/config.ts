@@ -10,6 +10,8 @@
 // live in the tracking db's meta table (src/server/settings.ts) and win over env; dbPath
 // stays env-only because the overrides are stored inside the file it names.
 
+import type { SettingSource } from '$lib/tracking/types';
+
 export interface ServerConfig {
 	/** unshackle REST base URL, no trailing slash. */
 	apiUrl: string;
@@ -43,8 +45,6 @@ export type SettingKey = 'apiUrl' | 'apiKey' | 'intervalMs' | 'staggerMs' | 'web
 
 /** Raw override strings as stored in the meta table. Absent key = fall back to env. */
 export type Overrides = Partial<Record<SettingKey, string>>;
-
-export type SettingSource = 'web' | 'env' | 'default';
 
 const HOUR = 60 * 60 * 1000;
 
