@@ -32,8 +32,10 @@ Point it at a running unshackle API on the **Settings** page. On the unshackle s
 
 ```shell
 npm run build
-npm start        # http://localhost:3000, PORT to change it
+npm start        # http://127.0.0.1:3000, PORT to change it
 ```
+
+`npm start` listens on loopback only, so other machines cannot reach it. Run `HOST=0.0.0.0 npm start` (or one interface's address) to expose it, and only on a network you trust: the tracking API has no login and acts with the server's API key.
 
 Title tracking runs a sqlite store and poller inside the Node server, so this needs a **Node runtime, not a static host**, and `data/` must be writable and persist across restarts.
 
@@ -53,6 +55,8 @@ TRACKING_WEBHOOK_URL=          # optional summary POST per check cycle
 ```
 
 Everything except `TRACKING_DB_PATH` is also editable live from the Tracking page's Settings dialog, which wins over the env vars. Tracked titles are scoped to the `X-Secret-Key` that created them.
+
+The app's own `/api/*` refuses writes (POST, PUT, PATCH, DELETE) that a browser sends from another site, and every POST, PUT or PATCH needs `Content-Type: application/json`. Scripts and curl send neither `Origin` nor `Sec-Fetch-Site`, so they pass as long as they set that header. A reverse proxy in front of it must pass the browser's `Host` header through (nginx: `proxy_set_header Host $host;`), or plain-HTTP browser writes are refused.
 
 `TRACKING_WEBHOOK_URL` gets one JSON POST per cycle that found something: a twelve-episode drop is one notification, not twelve.
 

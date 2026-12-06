@@ -14,6 +14,18 @@ import { pipeline } from 'node:stream/promises';
 const CLIENT = resolve(import.meta.dirname, 'dist/client');
 const app = (await import('./dist/server/server.js')).default;
 const port = Number(process.env.PORT) || 3000;
+// Loopback unless HOST says otherwise: the tracking routes have no login and act with the
+// server's API key. No Host-header allowlist, so DNS rebinding can still reach it; a later
+// change gates PUT /api/tracking/settings on the API key to close the key-exfiltration path.
+const host = process.env.HOST || '127.0.0.1';
+
+// Set on every response, static or not: nothing here is meant to be framed (clickjacking)
+// or to leak its URLs to other sites. Only this runner sets them; `npm run dev` does not.
+const SECURITY_HEADERS = {
+	'x-frame-options': 'DENY',
+	'content-security-policy': "frame-ancestors 'none'",
+	'referrer-policy': 'no-referrer'
+};
 
 const TYPES = {
 	'.js': 'text/javascript',
@@ -62,6 +74,7 @@ function serveStatic(pathname, res) {
 }
 
 createServer(async (req, res) => {
+	for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
 	try {
 		const url = new URL(req.url, `http://${req.headers.host ?? `localhost:${port}`}`);
 		if ((req.method === 'GET' || req.method === 'HEAD') && serveStatic(url.pathname, res)) return;
@@ -90,4 +103,4 @@ createServer(async (req, res) => {
 		if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' });
 		res.end('Internal Server Error');
 	}
-}).listen(port, () => console.log(`[server-runner] listening on http://localhost:${port}`));
+}).listen(port, host, () => console.log(`[server-runner] listening on http://${host}:${port}`));
