@@ -9,12 +9,12 @@ import Icon from '$lib/components/Icon';
 import OptionForm from '$lib/components/OptionForm';
 import Overlay from '$lib/components/Overlay';
 import { ADVANCED_FIELDS } from '$lib/download';
+import { fromPreset, selectorParams, toPreset, type DownloadIntent } from '$lib/download-intent';
 import { serviceFields, type Field } from '$lib/options';
 import { servicesQuery, trackingSettingsQuery, tracksQuery } from '$lib/queries';
 import { getSettings, settings } from '$lib/config';
 import { useMask } from '$lib/stores/incognito';
 import { tracking, trackingErrorMessage } from '$lib/tracking/client';
-import { applyPreset, buildPreset, type PresetForm } from '$lib/tracking/preset';
 import type { SettingSource, TrackingSettings, TrackSummary } from '$lib/tracking/types';
 
 export const Route = createFileRoute('/tracking')({ component: TrackingPage });
@@ -554,10 +554,10 @@ function PresetEditor({
 	onSaved: () => void;
 }) {
 	const mask = useMask();
-	// `extra` holds every stored key with no control here: tvdb_id/tvdb_order, the chip
-	// selections, and options belonging to a different service. It is state so it rides
-	// straight back into buildPreset. Drop it and saving would silently delete them.
-	const [form, setForm] = useState<PresetForm>(() => applyPreset(track.preset, svcFields));
+	// The chip picks and `extra` (tvdb_id/tvdb_order, options belonging to a different
+	// service) have no control here. They are state so they ride straight back into toPreset.
+	// Drop them and saving would silently delete them.
+	const [form, setForm] = useState<DownloadIntent>(() => fromPreset(track.preset, svcFields));
 	const [intervalMin, setIntervalMin] = useState(() =>
 		track.interval_ms == null ? '' : String(track.interval_ms / 60_000)
 	);
@@ -565,7 +565,7 @@ function PresetEditor({
 	const [error, setError] = useState<string | null>(null);
 	const [saved, setSaved] = useState(false);
 
-	const extraEntries = Object.entries(form.extra);
+	const extraEntries = Object.entries({ ...form.extra, ...selectorParams(form.selectors) });
 	const tvdbOrder = form.extra.tvdb_order;
 
 	async function save() {
@@ -581,7 +581,7 @@ function PresetEditor({
 		setSaving(true);
 		setError(null);
 		try {
-			await tracking.patch(track.id, { preset: buildPreset(form, svcFields), interval_ms });
+			await tracking.patch(track.id, { preset: toPreset(form, svcFields), interval_ms });
 			setSaved(true);
 			onSaved();
 		} catch (e) {
@@ -595,7 +595,7 @@ function PresetEditor({
 		<div className="mt-4 space-y-4 border-t border-neutral-200 pt-4 dark:border-neutral-700">
 			<p className="text-xs text-neutral-500 dark:text-neutral-400">
 				The params this title is re-listed with. Transport options and the service's own cli options
-				decide which episodes are found; the rest is stored for a later download.
+				decide which episodes are found; the rest is only stored with the series.
 			</p>
 
 			{svcFields.length > 0 && (

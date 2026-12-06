@@ -4,7 +4,7 @@
 /**
  * Full param dict captured from the title page: coerced advanced options plus the
  * service's own cli options. Values are already request-shaped (numbers, arrays, bools)
- * rather than form strings. See src/lib/tracking/preset.ts for the conversion both ways.
+ * rather than form strings. See src/lib/download-intent.ts for the conversion both ways.
  */
 export type TrackPreset = Record<string, unknown>;
 

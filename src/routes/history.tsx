@@ -8,6 +8,7 @@ import Button from '$lib/components/Button';
 import Card from '$lib/components/Card';
 import EmptyState from '$lib/components/EmptyState';
 import Icon from '$lib/components/Icon';
+import { describe } from '$lib/download-intent';
 import { jobKind, tone } from '$lib/job';
 import { useMask } from '$lib/stores/incognito';
 
@@ -16,21 +17,6 @@ export const Route = createFileRoute('/history')({ component: History });
 const PAGE = 100;
 
 const kind = (e: HistoryEntry) => jobKind(e.parameters);
-const toArr = (v: unknown): string[] =>
-	Array.isArray(v) ? v.map(String) : v == null || v === '' ? [] : [String(v)];
-
-// The chip-worthy selection this job was started with (redacted params from the server).
-function selection(e: HistoryEntry) {
-	const p = e.parameters ?? {};
-	return {
-		episodes: toArr(p.wanted),
-		quality: toArr(p.quality).map((q) => `${q}p`),
-		codecs: toArr(p.vcodec),
-		ranges: toArr(p.range),
-		audio: toArr(p.a_lang),
-		subs: toArr(p.s_lang)
-	};
-}
 
 function when(e: HistoryEntry): string {
 	const t = e.completed_time ?? e.created_time;
@@ -188,7 +174,8 @@ function History() {
 				<>
 					<Card className="mt-6 divide-y divide-neutral-100 dark:divide-neutral-800">
 						{entries.map((e) => {
-							const s = selection(e);
+							// The chip picks this job was started with (redacted params from the server).
+							const s = describe(e.parameters ?? {});
 							const isOpen = expanded.has(e.job_id);
 							return (
 								<div key={e.job_id} className="px-5 py-3.5">
@@ -241,15 +228,12 @@ function History() {
 													]
 												]}
 											/>
-											<ChipRow
-												label="Episodes"
-												items={s.episodes.length ? s.episodes : ['Movie']}
-											/>
-											<ChipRow label="Quality" items={s.quality} />
-											<ChipRow label="Codecs" items={s.codecs} />
-											<ChipRow label="Range" items={s.ranges} />
-											<ChipRow label="Audio" items={s.audio} />
-											<ChipRow label="Subtitles" items={s.subs} />
+											<ChipRow label="Episodes" items={s.wanted.length ? s.wanted : ['Movie']} />
+											<ChipRow label="Quality" items={s.quality.map((q) => `${q}p`)} />
+											<ChipRow label="Codecs" items={s.vcodec} />
+											<ChipRow label="Range" items={s.range} />
+											<ChipRow label="Audio" items={s.a_lang} />
+											<ChipRow label="Subtitles" items={s.s_lang} />
 											<div className="pt-1">
 												<Button
 													variant="danger"

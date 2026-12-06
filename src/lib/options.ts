@@ -30,7 +30,7 @@ export function blankValues(fields: Field[]): Record<string, string | boolean> {
 /** Coerce form values to a partial request body, dropping anything still at its default. */
 export function coerce(
 	fields: Field[],
-	values: Record<string, string | boolean>
+	values: Partial<Record<string, string | boolean>>
 ): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
 	for (const f of fields) {

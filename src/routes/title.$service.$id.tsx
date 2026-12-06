@@ -13,14 +13,19 @@ import AvailabilityBadges from '$lib/components/AvailabilityBadges';
 import { canSelectTitle, episodeCatalogue } from '$lib/episode-catalogue';
 import OptionForm, { type OptionValues } from '$lib/components/OptionForm';
 import Overlay from '$lib/components/Overlay';
-import { ADVANCED_FIELDS, blankAdvanced, buildDownloadRequest } from '$lib/download';
+import { ADVANCED_FIELDS, blankAdvanced } from '$lib/download';
+import {
+	type DownloadIntent,
+	listTransport,
+	toListParams,
+	toPreset,
+	toRequest
+} from '$lib/download-intent';
 import { blankValues, coerce, serviceFields, type Field } from '$lib/options';
 import { profilesQuery, servicesQuery, trackQuery, tracksQuery } from '$lib/queries';
 import { getSettings, useSettings } from '$lib/config';
 import { useMask } from '$lib/stores/incognito';
 import { tracking, trackingErrorMessage } from '$lib/tracking/client';
-import { buildListParams, buildPreset } from '$lib/tracking/preset';
-import type { TrackPreset } from '$lib/tracking/types';
 import { hasParts, isEpisodic, summarize, type TrackSummary, wantedCode } from '$lib/tracks';
 
 interface TitleSearch {
@@ -69,9 +74,7 @@ export const Route = createFileRoute('/title/$service/$id')({
 					...svc,
 					service: params.service,
 					title_id: params.id,
-					profile: profile || undefined,
-					proxy: proxy || undefined,
-					no_proxy: no_proxy || undefined
+					...listTransport({ profile, proxy, no_proxy })
 				},
 				abortController.signal
 			);
@@ -187,9 +190,7 @@ function TitlePage() {
 			...coerce(svcFields, svcValues),
 			service,
 			title_id: titleId,
-			profile: String(advanced.profile).trim() || undefined,
-			proxy: String(advanced.proxy).trim() || undefined,
-			no_proxy: advanced.no_proxy === true || undefined
+			...listTransport(advanced)
 		});
 		setRefreshed(current);
 		return current;
@@ -224,9 +225,7 @@ function TitlePage() {
 						service,
 						title_id: titleId,
 						wanted: wantedCode(t) ?? undefined,
-						profile: String(advanced.profile).trim() || undefined,
-						proxy: String(advanced.proxy).trim() || undefined,
-						no_proxy: advanced.no_proxy === true || undefined
+						...listTransport(advanced)
 					})
 				}))
 			);
@@ -272,6 +271,23 @@ function TitlePage() {
 	// means no marker.
 	const originalLangs = combined?.originalAudioLangs ?? [];
 
+	// The URL's transport keys seed the advanced form and `alt` is navigation only; the rest are
+	// service cli options or inert ids (tvdb_id/tvdb_order) that no control on this page holds.
+	const { profile: _profile, proxy: _proxy, no_proxy: _noProxy, alt: _alt, ...urlRest } = search;
+	const intent: DownloadIntent = {
+		selectors: {
+			wanted: epSel,
+			quality: qualitySel,
+			vcodec: codecSel,
+			range: rangeSel,
+			a_lang: audioSel,
+			s_lang: subSel
+		},
+		advanced,
+		svcValues,
+		extra: Object.fromEntries(Object.entries(urlRest).filter(([, v]) => v != null && v !== ''))
+	};
+
 	const start = useMutation({
 		mutationFn: async () => {
 			const requested = epSel.length ? epSel : catalogue.accessible;
@@ -286,20 +302,11 @@ function TitlePage() {
 				throw new Error('This account does not have access to this title.');
 			}
 			return api.download(
-				buildDownloadRequest(
+				toRequest(
 					{ service, title_id: titleId },
-					{
-						// Expand the empty-selection default into accessible codes so denied titles never enter the batch.
-						wanted,
-						quality: qualitySel,
-						vcodec: codecSel,
-						range: rangeSel,
-						a_lang: audioSel,
-						s_lang: subSel
-					},
-					advanced,
-					svcFields,
-					svcValues
+					// Expand the empty-selection default into accessible codes so denied titles never enter the batch.
+					{ ...intent, selectors: { ...intent.selectors, wanted } },
+					svcFields
 				)
 			);
 		},
@@ -645,17 +652,8 @@ function TitlePage() {
 					titleId={titleId}
 					defaultLabel={header}
 					titles={titles}
-					search={search}
-					advanced={advanced}
+					intent={intent}
 					svcFields={svcFields}
-					svcValues={svcValues}
-					selectors={{
-						quality: qualitySel,
-						vcodec: codecSel,
-						range: rangeSel,
-						a_lang: audioSel,
-						s_lang: subSel
-					}}
 					onClose={() => setTrackOpen(false)}
 					onTracked={() => {
 						setTrackOpen(false);
@@ -677,11 +675,8 @@ function TrackDialog({
 	titleId,
 	defaultLabel,
 	titles,
-	search,
-	advanced,
+	intent,
 	svcFields,
-	svcValues,
-	selectors,
 	onClose,
 	onTracked
 }: {
@@ -689,17 +684,8 @@ function TrackDialog({
 	titleId: string;
 	defaultLabel: string;
 	titles: Title[];
-	search: TitleSearch;
-	advanced: OptionValues;
+	intent: DownloadIntent;
 	svcFields: Field[];
-	svcValues: OptionValues;
-	selectors: {
-		quality: string[];
-		vcodec: string[];
-		range: string[];
-		a_lang: string[];
-		s_lang: string[];
-	};
 	onClose: () => void;
 	onTracked: () => void;
 }) {
@@ -712,36 +698,9 @@ function TrackDialog({
 	const { remote } = useSettings();
 	const payload = { service, title_id: titleId, remote: remote || undefined };
 
-	// Anything in the URL that is not a transport key is either a service cli option or an
-	// inert id; the form values below win over it, so a duplicated key is not a conflict.
-	const searchExtra = useMemo<TrackPreset>(() => {
-		const skip = new Set(['profile', 'proxy', 'no_proxy', 'alt']);
-		return Object.fromEntries(
-			Object.entries(search).filter(([k, v]) => !skip.has(k) && v != null && v !== '')
-		);
-	}, [search]);
-
-	const preset = useMemo<TrackPreset>(
-		() =>
-			buildPreset(
-				{
-					advanced,
-					svcValues,
-					// The chip picks live here: no control in either field set, but a later
-					// download replays them, and applyPreset hands them back untouched.
-					extra: {
-						...searchExtra,
-						...(selectors.quality.length ? { quality: selectors.quality.map(Number) } : {}),
-						...(selectors.vcodec.length ? { vcodec: selectors.vcodec } : {}),
-						...(selectors.range.length ? { range: selectors.range } : {}),
-						...(selectors.a_lang.length ? { a_lang: selectors.a_lang } : {}),
-						...(selectors.s_lang.length ? { s_lang: selectors.s_lang } : {})
-					}
-				},
-				svcFields
-			),
-		[advanced, svcValues, svcFields, searchExtra, selectors]
-	);
+	// The chip picks are stored with the preset but nothing downloads from it: the poller only
+	// lists with it, and the Tracking page shows them and keeps them when the preset is saved.
+	const preset = toPreset(intent, svcFields);
 
 	// The page's episode list was fetched by the loader, which can only receive service
 	// options through the URL, and nothing writes svcValues there. So whenever the form
@@ -749,7 +708,7 @@ function TrackDialog({
 	// produces, and seeding from it would report phantom new episodes on the first poll.
 	// Access decides what is seeded and depends on the preset's profile, so a listing that
 	// reports access is re-listed too, as the poller will list it. Older APIs cost nothing extra.
-	const svcSet = coerce(svcFields, svcValues);
+	const svcSet = coerce(svcFields, intent.svcValues);
 	const mustRelist = Object.keys(svcSet).length > 0;
 	const relist = mustRelist || episodeCatalogue(titles).reportsAccess;
 
@@ -759,13 +718,7 @@ function TrackDialog({
 			if (relist) {
 				setRelisting(true);
 				try {
-					// service/title_id are restated only to satisfy the signature; buildListParams
-					// already forces them and they cannot be overridden out of their own title.
-					list = await api.listTitles({
-						...buildListParams(payload, preset),
-						service,
-						title_id: titleId
-					});
+					list = await api.listTitles(toListParams(payload, preset));
 				} finally {
 					setRelisting(false);
 				}
@@ -807,8 +760,8 @@ function TrackDialog({
 					Captured from this page · {entries.length}
 				</p>
 				<p className="mt-0.5 text-[11px] text-neutral-400 dark:text-neutral-500">
-					Re-listing uses the transport and service options; the rest is kept for a later download.
-					Editable afterwards on the Tracking page.
+					Re-listing uses the transport and service options; the rest is only stored with the
+					series. Editable afterwards on the Tracking page.
 				</p>
 				<div className="mt-1.5 flex flex-wrap gap-1.5">
 					{entries.length === 0 ? (

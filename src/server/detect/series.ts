@@ -7,7 +7,7 @@
 // poller and the browser cannot disagree about what "S01E02" means or whether it is
 // downloadable.
 import { episodeCatalogue } from '$lib/episode-catalogue';
-import { buildListParams } from '$lib/tracking/preset';
+import { toListParams } from '$lib/download-intent';
 import type { TitlePayload, TrackRecord } from '$lib/tracking/types';
 import type { ItemState } from '../db';
 import { applyDetection, itemStates } from '../db';
@@ -61,11 +61,9 @@ export function diffCodes(
 
 export async function detectSeries(track: TrackRecord): Promise<DetectResult> {
 	const payload = track.payload as TitlePayload;
-	// buildListParams decides which stored keys may reach a listing call: the download-only
+	// toListParams decides which stored keys may reach a listing call: the download-only
 	// ones are filtered out there, not here.
-	const titles = await listTitles(
-		buildListParams(payload, track.preset) as { service: string; title_id: string }
-	);
+	const titles = await listTitles(toListParams(payload, track.preset));
 	const catalogue = episodeCatalogue(titles);
 
 	// A listing that produces no episode codes at all, for a track that has some, is far

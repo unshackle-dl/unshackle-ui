@@ -67,7 +67,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
  * cache layer, so every call is fresh; `no_cache` is a no-op on this path and is not sent.
  *
  * Any field beyond service/title_id is forwarded to the service when it names one of that
- * service's cli options; see src/lib/tracking/preset.ts for which preset keys get here.
+ * service's cli options; see toListParams in src/lib/download-intent.ts for which preset keys get here.
  */
 export function listTitles(body: {
 	service: string;
