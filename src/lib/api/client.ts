@@ -101,8 +101,7 @@ function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> 
 export const api = {
 	health: () => request<Health>('/api/health'),
 
-	services: () => {
-		const { remote } = getSettings();
+	services: (remote: string) => {
 		const qs = remote ? `?remote=${encodeURIComponent(remote)}` : '';
 		return request<{ services: Service[] }>(`/api/services${qs}`).then((r) => r.services);
 	},

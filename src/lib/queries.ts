@@ -1,17 +1,33 @@
 import { queryOptions } from '@tanstack/react-query';
 import { browser } from './store';
+import { getSettings } from './config';
 import { api } from './api/client';
 import { browse } from './browse/client';
 import { tracking } from './tracking/client';
 
-// Both are read from more than one page, and neither changes while the app is open, so the
-// long staleTime keeps a page switch from refetching them.
+// The service and profile lists are read from more than one page, and neither changes while the
+// app is open, so the long staleTime keeps a page switch from refetching them.
 
-export const servicesQuery = queryOptions({
-	queryKey: ['services'],
-	queryFn: async () => (await api.services()).sort((a, b) => a.tag.localeCompare(b.tag)),
-	staleTime: 5 * 60_000
-});
+// The services the serve lists through `remote` ('' is its own). Keyed by the remote, because
+// a tracked title keeps the remote it was added through, whatever Settings says now.
+export const servicesQueryFor = (remote: string) =>
+	queryOptions({
+		queryKey: ['services', remote] as const,
+		queryFn: async ({ queryKey: [, remote] }) =>
+			(await api.services(remote)).sort((a, b) => a.tag.localeCompare(b.tag)),
+		staleTime: 5 * 60_000
+	});
+
+// The Settings remote's list, for the pages that list through Settings. The key is a getter, so
+// a page picks up a Settings switch on its next render, and shares the tracking page's entry.
+// shortcut: the getter is read only on a render, and getSettings() is not reactive; switch the
+// callers to servicesQueryFor(useSettings().remote) when the title page can change.
+export const servicesQuery = {
+	...servicesQueryFor(''),
+	get queryKey() {
+		return servicesQueryFor(getSettings().remote).queryKey;
+	}
+};
 
 export const profilesQuery = queryOptions({
 	queryKey: ['profiles'],

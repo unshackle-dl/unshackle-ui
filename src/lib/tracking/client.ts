@@ -25,10 +25,9 @@ export class TrackingError extends Error {
 	}
 }
 
-/** Turn a thrown value into a user-facing string, matching api/client's errorMessage. */
-export function trackingErrorMessage(e: unknown): string {
-	return e instanceof TrackingError ? e.message : String(e);
-}
+// One rule for turning a thrown value into a user-facing string. A pure function: no request
+// goes through api/client from here.
+export { errorMessage as trackingErrorMessage } from '$lib/api/client';
 
 // Exported for $lib/browse/client, which talks to this app's server the same way.
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {

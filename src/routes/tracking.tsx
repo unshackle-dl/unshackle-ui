@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Badge from '$lib/components/Badge';
 import Button from '$lib/components/Button';
 import Card from '$lib/components/Card';
@@ -11,7 +11,7 @@ import Overlay from '$lib/components/Overlay';
 import { ADVANCED_FIELDS } from '$lib/download';
 import { fromPreset, selectorParams, toPreset, type DownloadIntent } from '$lib/download-intent';
 import { serviceFields, type Field } from '$lib/options';
-import { servicesQuery, trackingSettingsQuery, tracksQuery } from '$lib/queries';
+import { servicesQueryFor, trackingSettingsQuery, tracksQuery } from '$lib/queries';
 import { getSettings, settings } from '$lib/config';
 import { useMask } from '$lib/stores/incognito';
 import { tracking, trackingErrorMessage } from '$lib/tracking/client';
@@ -24,7 +24,6 @@ const when = (t: string | null) => (t ? new Date(t).toLocaleString() : 'never');
 function TrackingPage() {
 	const queryClient = useQueryClient();
 	const tracks = useQuery(tracksQuery);
-	const services = useQuery(servicesQuery);
 
 	// Which row has its preset open. One at a time: the forms are tall.
 	const [expanded, setExpanded] = useState<string | null>(null);
@@ -50,11 +49,6 @@ function TrackingPage() {
 			setBusy(null);
 		}
 	}
-
-	const fieldsFor = useMemo(() => {
-		const byTag = new Map((services.data ?? []).map((s) => [s.tag, s.cli_params]));
-		return (tag: string): Field[] => serviceFields(byTag.get(tag));
-	}, [services.data]);
 
 	return (
 		<>
@@ -137,7 +131,6 @@ function TrackingPage() {
 						<TrackCard
 							key={track.id}
 							track={track}
-							svcFields={fieldsFor(track.payload.service)}
 							expanded={expanded === track.id}
 							onToggle={() => setExpanded((id) => (id === track.id ? null : track.id))}
 							busy={busy}
@@ -410,7 +403,6 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
 
 function TrackCard({
 	track,
-	svcFields,
 	expanded,
 	onToggle,
 	busy,
@@ -418,7 +410,6 @@ function TrackCard({
 	onSaved
 }: {
 	track: TrackSummary;
-	svcFields: Field[];
 	expanded: boolean;
 	onToggle: () => void;
 	busy: string | null;
@@ -426,14 +417,18 @@ function TrackCard({
 	onSaved: () => void;
 }) {
 	const mask = useMask();
-	const queryClient = useQueryClient();
 	// The poller lists a track through the source it was tracked with; the title page lists
 	// through Settings, so opening the title switches Settings to that source first.
-	const remote = track.kind === 'search' ? undefined : track.payload.remote;
+	const remote = track.kind === 'search' ? '' : (track.payload.remote ?? '');
+	// ...and its preset takes that remote's service options, whatever Settings is on now. Fetched
+	// on first open: a collapsed card shows none.
+	const services = useQuery({ ...servicesQueryFor(remote), enabled: expanded });
+	const svcFields = serviceFields(
+		services.data?.find((s) => s.tag === track.payload.service)?.cli_params
+	);
 	function openInSource() {
-		if ((remote ?? '') === getSettings().remote) return;
-		settings.update((s) => ({ ...s, remote: remote ?? '' }));
-		queryClient.removeQueries({ queryKey: ['services'] });
+		if (remote === getSettings().remote) return;
+		settings.update((s) => ({ ...s, remote }));
 	}
 	// Two-click delete rather than a modal: losing a track loses its whole seen/unseen
 	// history, and re-adding it re-baselines from scratch.
