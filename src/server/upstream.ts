@@ -8,7 +8,18 @@
 // Only what the poller needs lives here: list-titles for detection, history for the
 // download→seen correlation.
 import type { HistoryResponse, Title } from '$lib/api/types';
-import { config } from './config';
+import { apiHost, config, settingSources } from './config';
+
+/**
+ * The deadline on every upstream call, headers and body together. Long, because a
+ * list-titles call on a remote service can sit on an interactive login for minutes before
+ * it answers (see the signal note on listTitles in src/lib/api/client.ts). Just under five
+ * minutes, because Node's fetch already gives up after 300 s without response headers
+ * (undici's default headersTimeout), so nothing longer could ever succeed, and this one
+ * firing first is what lets the message say the API was slow rather than unreachable.
+ * The abort is client-side only: the serve may finish a listing nobody waits for.
+ */
+export const UPSTREAM_TIMEOUT_MS = 270_000;
 
 export class UpstreamError extends Error {
 	constructor(
@@ -35,16 +46,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	};
 	if (config.apiKey) headers['X-Secret-Key'] = config.apiKey;
 
+	const signal = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+	// Host only: this text becomes last_error and the webhook payload, and the URL can
+	// carry credentials.
+	const tooSlow = () =>
+		new UpstreamError(
+			0,
+			`The API at ${apiHost()} did not answer within ${UPSTREAM_TIMEOUT_MS / 1000} seconds.`
+		);
+
 	let res: Response;
 	try {
-		res = await fetch(`${config.apiUrl}${path}`, { ...init, headers });
+		res = await fetch(`${config.apiUrl}${path}`, { ...init, headers, signal });
 	} catch {
-		// Mirrors the browser client's status-0 case, but points at the env var rather
-		// than the Settings page: the server never reads the browser's settings.
-		throw new UpstreamError(
-			0,
-			`Cannot reach the API at ${config.apiUrl}. Check UNSHACKLE_API_URL.`
-		);
+		if (signal.aborted) throw tooSlow();
+		// Names the server-side setting, never the browser's Settings page, which the
+		// server does not read.
+		const setting =
+			settingSources().apiUrl === 'web' ? 'the API URL on the Tracking page' : 'UNSHACKLE_API_URL';
+		throw new UpstreamError(0, `Cannot reach the API at ${apiHost()}. Check ${setting}.`);
 	}
 
 	if (!res.ok) {
@@ -59,7 +79,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	}
 
 	if (res.status === 204) return undefined as T;
-	return (await res.json()) as T;
+	try {
+		return (await res.json()) as T;
+	} catch (e) {
+		throw signal.aborted ? tooSlow() : e;
+	}
 }
 
 /**

@@ -10,7 +10,6 @@
 import type { ScanTrigger, TitlePayload, TrackRecord } from '$lib/tracking/types';
 import { config } from './config';
 import {
-	activeTrackCount,
 	beginScan,
 	dueTargets,
 	endScan,
@@ -21,7 +20,7 @@ import {
 } from './db';
 import { detectors } from './detect';
 import { correlateHistory } from './history';
-import { upstreamMessage } from './upstream';
+import { UPSTREAM_TIMEOUT_MS, upstreamMessage } from './upstream';
 import type { WebhookError, WebhookTrack } from './webhook';
 import { notifyScan } from './webhook';
 
@@ -55,14 +54,24 @@ declare global {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * How long a scan row may stay open before it is presumed dead. A sweep is bounded by
- * one stagger per track plus however long the upstream calls take; the five minutes on
- * top is slack for the latter. Reaping matters because the cross-process guard is a row
- * with no `finished_at`, so a process killed mid-sweep would otherwise wedge scanning for
- * the lifetime of the database.
+ * How long a sweep may go without progress before its scan row is presumed dead. The
+ * reaper reads each track's `last_checked` stamp as the sweep's heartbeat, and every
+ * upstream call has a deadline, so the longest silent stretch is either the history call
+ * plus the first listing, or one stagger plus one listing; the minute on top is slack for
+ * the sqlite work. Reaping matters because the cross-process guard is a row with no
+ * `finished_at`, so a process killed mid-sweep would otherwise wedge scanning for the
+ * lifetime of the database.
  */
-export function staleAfterMs(trackCount: number): number {
-	return config.staggerMs * Math.max(trackCount, 1) + 5 * 60_000;
+function staleAfterMs(): number {
+	return config.staggerMs + 2 * UPSTREAM_TIMEOUT_MS + 60_000;
+}
+
+/**
+ * Close the scan rows of dead sweeps. The sweep this process is running is never one of
+ * them, however long it has taken: its own finally closes its row.
+ */
+export function reapStale(): number {
+	return reapStaleScans(staleAfterMs(), globalThis.__unshackleScan?.scan_id ?? null);
 }
 
 export async function runScan(opts: {
@@ -76,7 +85,11 @@ export async function runScan(opts: {
 	const inflight = globalThis.__unshackleScan;
 	if (inflight) return { ...inflight, started: false };
 
-	reapStaleScans(staleAfterMs(activeTrackCount()));
+	reapStale();
+
+	// Read before the lock row exists: a throw here (a hand-edited payload that is not
+	// JSON) must not leave the row open until the reaper.
+	const targets = opts.dueOnly && !opts.trackId ? dueTargets() : scanTargets(opts.trackId);
 
 	const at = new Date().toISOString();
 	// Layer 2, cross-process: a conditional insert that only lands when no scan row is
@@ -93,7 +106,6 @@ export async function runScan(opts: {
 		};
 	}
 
-	const targets = opts.dueOnly && !opts.trackId ? dueTargets() : scanTargets(opts.trackId);
 	// sweep() runs to its first await synchronously, so there is no window in which the
 	// handle is unset and a second caller could slip past layer 1.
 	const done = (async () => {
@@ -102,7 +114,12 @@ export async function runScan(opts: {
 		} finally {
 			if (globalThis.__unshackleScan?.scan_id === id) globalThis.__unshackleScan = undefined;
 		}
-	})();
+	})().catch((e) => {
+		// The last line of the promise that done never rejects: nobody awaits it, so a
+		// rejection would be unhandled and take the whole server down.
+		console.error(`[scan] sweep ${id} failed:`, e);
+		return null;
+	});
 	const handle: ScanHandle = { started: true, scan_id: id, running_since: at, done };
 	globalThis.__unshackleScan = handle;
 	return handle;
@@ -158,15 +175,25 @@ async function sweep(
 				error_count++;
 				const message = upstreamMessage(e);
 				failed.push({ id: track.id, label: track.label, error: message });
-				stampChecked(track.id, new Date().toISOString(), message);
+				try {
+					stampChecked(track.id, new Date().toISOString(), message);
+				} catch (e) {
+					console.error(`[scan] could not record the failure on ${track.id}:`, e);
+				}
 			}
 			checked++;
 		}
 	} finally {
 		// In a finally so that even an unforeseen throw releases the cross-process lock
-		// rather than leaving it for the reaper.
+		// rather than leaving it for the reaper. Each step is guarded on its own, so a failed
+		// write cannot cost the summary of detections already committed; a row a failed
+		// endScan leaves open is the reaper's to close.
 		const finished_at = new Date().toISOString();
-		endScan(id, { checked, new_count, error_count }, finished_at);
+		try {
+			endScan(id, { checked, new_count, error_count }, finished_at);
+		} catch (e) {
+			console.error(`[scan] could not close scan ${id}:`, e);
+		}
 		// After the row is closed, so the summary describes a finished scan. notifyScan
 		// neither throws nor blocks, and decides for itself whether there is anything
 		// worth sending.

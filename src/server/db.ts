@@ -498,14 +498,26 @@ export function endScan(
 /**
  * Finalise scan rows left open by a crashed or killed process. Without this the
  * conditional insert above would refuse every future scan for the lifetime of the
- * database. Returns how many were reaped.
+ * database. `keepId` is a scan the caller knows is alive however old it looks.
+ *
+ * Age alone cannot tell a slow sweep from a dead one, so a row is only reaped when no
+ * track was stamped since the cutoff either: every check stamps `last_checked`, and at
+ * most one sweep holds the lock, so a recent stamp is that sweep's heartbeat. That keeps
+ * `olderThanMs` one step long rather than a whole sweep long. Returns how many were reaped.
  */
-export function reapStaleScans(olderThanMs: number, at = now()): number {
+export function reapStaleScans(
+	olderThanMs: number,
+	keepId: number | null = null,
+	at = now()
+): number {
 	const cutoff = new Date(Date.parse(at) - olderThanMs).toISOString();
 	return Number(
 		getDb()
-			.prepare('UPDATE scan SET finished_at = ? WHERE finished_at IS NULL AND started_at < ?')
-			.run(at, cutoff).changes
+			.prepare(
+				`UPDATE scan SET finished_at = ? WHERE finished_at IS NULL AND started_at < ? AND id IS NOT ?
+				 AND NOT EXISTS (SELECT 1 FROM track WHERE last_checked >= ?)`
+			)
+			.run(at, cutoff, keepId, cutoff).changes
 	);
 }
 
