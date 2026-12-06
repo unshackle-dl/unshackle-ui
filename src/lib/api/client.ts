@@ -31,9 +31,10 @@ export class ApiError extends Error {
 	}
 }
 
-// Turn a thrown value into a user-facing string.
+// Turn a thrown value into a user-facing string: the same rule as upstreamMessage in
+// src/server/upstream.ts, so a TrackingError or TypeError shows no class-name prefix.
 export function errorMessage(e: unknown): string {
-	return e instanceof ApiError ? e.message : String(e);
+	return e instanceof Error ? e.message : String(e);
 }
 
 const apiBase = () => getSettings().apiUrl.replace(/\/+$/, '');
