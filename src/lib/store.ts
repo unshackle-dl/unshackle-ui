@@ -17,7 +17,9 @@ export interface Store<T> {
  * localStorage at module init, before hydration, so by the time React hydrates
  * getSnapshot already returns the saved value while the shell on screen still shows
  * the default. Feeding React the server value for the hydration pass alone keeps the
- * trees agreeing; the real value lands on the re-render straight after.
+ * trees agreeing; the real value lands on the re-render straight after. So a useState
+ * seeded from useStore in a server-rendered route keeps `server`; such routes need
+ * `ssr: false`.
  */
 export function writable<T>(initial: T, server: T = initial): Store<T> {
 	let value = initial;

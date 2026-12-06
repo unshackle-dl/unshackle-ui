@@ -11,7 +11,12 @@ import { type Settings, settings, useSettings } from '$lib/config';
 import { statusQuery } from '$lib/queries';
 import { useMask } from '$lib/stores/incognito';
 
-export const Route = createFileRoute('/settings')({ component: SettingsPage });
+export const Route = createFileRoute('/settings')({
+	// The form seeds its draft once from useSettings(), and a server-rendered route hydrates
+	// with the store's build defaults, so Save would write those over the stored settings.
+	ssr: false,
+	component: SettingsPage
+});
 
 function formatBytes(n: number): string {
 	if (n < 1024) return `${n} B`;
