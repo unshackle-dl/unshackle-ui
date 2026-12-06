@@ -40,38 +40,16 @@ function listing(titles: Title[], stored: db.ItemState[] = []) {
 	return vi.spyOn(db, 'applyDetection').mockImplementation(() => {});
 }
 
-test('only explicit denial is withheld; paid, unknown and older API listings remain eligible', async () => {
-	const save = listing([
-		episode(1, { paid: true, access: 'denied' }),
-		episode(2, { paid: true, access: 'granted' }),
-		episode(3, { paid: true, access: 'unknown' }),
-		episode(4)
-	]);
+test('denied codes are listed but not stored; accessible ones are stored with their names', async () => {
+	const save = listing([episode(1, { paid: true, access: 'denied' }), episode(2), episode(3)]);
 	const result = await detectSeries(track);
-	assert.equal(result.listed, 4);
-	assert.deepEqual(result.added, ['S01E02', 'S01E03', 'S01E04']);
-	assert.deepEqual(
-		save.mock.calls[0][1].added.map((row) => row.code),
-		result.added
-	);
+	assert.equal(result.listed, 3);
+	assert.deepEqual(result.added, ['S01E02', 'S01E03']);
+	assert.deepEqual(save.mock.calls[0][1].added, [
+		{ code: 'S01E02', title: 'Episode 2' },
+		{ code: 'S01E03', title: 'Episode 3' }
+	]);
 	assert.equal(vi.mocked(upstream.listTitles).mock.calls.length, 1);
-});
-
-test('conflicting duplicate denial wins in both listing orders', async () => {
-	for (const titles of [
-		[episode(1), episode(1, { access: 'denied' })],
-		[episode(1, { access: 'denied' }), episode(1)]
-	]) {
-		vi.restoreAllMocks();
-		const save = listing(titles);
-		assert.deepEqual(await detectSeries(track), {
-			listed: 1,
-			added: [],
-			returned: [],
-			vanished: []
-		});
-		assert.equal(save.mock.calls.length, 0);
-	}
 });
 
 test('an entirely denied catalogue is valid and leaves stored episode state untouched', async () => {

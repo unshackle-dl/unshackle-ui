@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
-import { api, errorMessage } from '$lib/api/client';
+import { api, ApiError, errorMessage } from '$lib/api/client';
 import type { Title, Tracks } from '$lib/api/types';
 import Badge from '$lib/components/Badge';
 import Button from '$lib/components/Button';
@@ -10,13 +10,7 @@ import ChipSelect from '$lib/components/ChipSelect';
 import Icon from '$lib/components/Icon';
 import EpisodePicker from '$lib/components/EpisodePicker';
 import AvailabilityBadges from '$lib/components/AvailabilityBadges';
-import {
-	accessibleSelection,
-	canSelectTitle,
-	confirmedSelection,
-	selectableEpisodeCodes,
-	uniqueEpisodeTitles
-} from '$lib/episode-availability';
+import { canSelectTitle, episodeCatalogue } from '$lib/episode-catalogue';
 import OptionForm, { type OptionValues } from '$lib/components/OptionForm';
 import Overlay from '$lib/components/Overlay';
 import { ADVANCED_FIELDS, blankAdvanced, buildDownloadRequest } from '$lib/download';
@@ -186,9 +180,8 @@ function TitlePage() {
 		[trackDetail.data]
 	);
 
-	const episodeTitles = uniqueEpisodeTitles(titles);
-	const episodeOptions = episodeTitles.map((t) => ({ value: wantedCode(t)! }));
-	const selected = accessibleSelection(epSel, titles);
+	const catalogue = useMemo(() => episodeCatalogue(titles), [titles]);
+	const selected = catalogue.select(epSel);
 	const reloadTitles = async () => {
 		const current = await api.listTitles({
 			...coerce(svcFields, svcValues),
@@ -204,7 +197,7 @@ function TitlePage() {
 	const refreshStatus = useMutation({
 		mutationFn: async () => {
 			const current = await reloadTitles();
-			setEpSel((selection) => accessibleSelection(selection, current));
+			setEpSel((selection) => episodeCatalogue(current).select(selection));
 		}
 	});
 
@@ -214,10 +207,9 @@ function TitlePage() {
 		mutationFn: (sel: string[]) => {
 			const targets: Title[] =
 				episodic && sel.length
-					? uniqueEpisodeTitles(titles).filter((t) => {
-							const c = wantedCode(t);
-							return c != null && sel.includes(c) && canSelectTitle(t);
-						})
+					? catalogue.episodes
+							.filter((e) => e.accessible && sel.includes(e.code))
+							.map((e) => e.title)
 					: first && canSelectTitle(first)
 						? [first]
 						: [];
@@ -282,15 +274,14 @@ function TitlePage() {
 
 	const start = useMutation({
 		mutationFn: async () => {
-			const requested = epSel.length ? epSel : selectableEpisodeCodes(titles);
-			const current = titles.some((t) => t.availability !== undefined)
-				? await reloadTitles()
-				: titles;
-			const wanted = accessibleSelection(requested, current);
+			const requested = epSel.length ? epSel : catalogue.accessible;
+			const current = catalogue.reportsAccess ? await reloadTitles() : titles;
+			const now = episodeCatalogue(current);
+			const wanted = now.select(requested);
 			if (episodic) {
 				setEpSel(wanted);
 				if (!requested.length) throw new Error('No accessible episodes are available.');
-				confirmedSelection(requested, current);
+				now.confirm(requested);
 			} else if (!current.some(canSelectTitle)) {
 				throw new Error('This account does not have access to this title.');
 			}
@@ -367,17 +358,16 @@ function TitlePage() {
 				<>
 					<div
 						className={`mt-6 grid gap-6 ${
-							episodic && episodeOptions.length > 0 ? 'lg:grid-cols-2' : ''
+							episodic && catalogue.codes.length > 0 ? 'lg:grid-cols-2' : ''
 						}`}
 					>
-						{episodic && episodeOptions.length > 0 && (
+						{episodic && catalogue.codes.length > 0 && (
 							<Card className="p-5">
 								<EpisodePicker
-									titles={uniqueEpisodeTitles(titles)}
+									catalogue={catalogue}
 									selected={selected}
 									onChange={setEpSel}
 									unseen={unseenCodes}
-									selectable={canSelectTitle}
 									renderStatus={(t) => <AvailabilityBadges title={t} />}
 								/>
 								<div className="mt-3 flex flex-wrap gap-3 text-xs">
@@ -582,7 +572,7 @@ function TitlePage() {
 											tracks.isPending ||
 											!!tracks.error ||
 											(episodic
-												? !(epSel.length ? selected.length : selectableEpisodeCodes(titles).length)
+												? !(epSel.length ? selected : catalogue.accessible).length
 												: !first || !canSelectTitle(first))
 										}
 										className="w-full sm:w-auto"
@@ -602,7 +592,7 @@ function TitlePage() {
 
 									{/* Series only: the tracking routes reject every other kind. */}
 									{episodic &&
-										episodeOptions.length > 0 &&
+										catalogue.codes.length > 0 &&
 										(tracked ? (
 											<Button
 												variant="secondary"
@@ -757,19 +747,16 @@ function TrackDialog({
 	// options through the URL, and nothing writes svcValues there. So whenever the form
 	// carries service options, the list on screen may not be the list this preset
 	// produces, and seeding from it would report phantom new episodes on the first poll.
-	// Conditional, so the common case still costs zero extra list-titles calls.
+	// Access decides what is seeded and depends on the preset's profile, so a listing that
+	// reports access is re-listed too, as the poller will list it. Older APIs cost nothing extra.
 	const svcSet = coerce(svcFields, svcValues);
 	const mustRelist = Object.keys(svcSet).length > 0;
-
-	const seed = (list: Title[]) =>
-		list
-			.map((t) => ({ code: wantedCode(t), title: t.name }))
-			.filter((c): c is { code: string; title: string } => c.code != null);
+	const relist = mustRelist || episodeCatalogue(titles).reportsAccess;
 
 	const create = useMutation({
 		mutationFn: async () => {
 			let list = titles;
-			if (mustRelist) {
+			if (relist) {
 				setRelisting(true);
 				try {
 					// service/title_id are restated only to satisfy the signature; buildListParams
@@ -787,12 +774,12 @@ function TrackDialog({
 				label: label.trim() || defaultLabel,
 				payload,
 				preset,
-				codes: seed(list),
+				codes: episodeCatalogue(list).seed,
 				baseline
 			});
 		},
 		onSuccess: onTracked,
-		onError: (e) => setError(mustRelist ? errorMessage(e) : trackingErrorMessage(e))
+		onError: (e) => setError(e instanceof ApiError ? errorMessage(e) : trackingErrorMessage(e))
 	});
 
 	const entries = Object.entries(preset);
@@ -851,7 +838,7 @@ function TrackDialog({
 					Mark existing episodes as already seen.
 					<span className="block text-neutral-400 dark:text-neutral-500">
 						Off by default: everything listed now counts as new, so the tracker doubles as a backlog
-						list.
+						list. Episodes without account access count as new once access arrives.
 					</span>
 				</span>
 			</label>

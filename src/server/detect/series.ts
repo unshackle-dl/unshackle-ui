@@ -2,12 +2,11 @@
 // same episode codes the browser shows, and diff that set against what is stored.
 //
 // The diff is a *set* diff, never a count delta: a service that reorders, backfills or
-// renumbers within a season would make counts lie. Codes are produced by wantedCode() from
-// $lib/tracks, the same function the title page selects with, so that the poller and the
-// browser cannot disagree about what "S01E02" means.
-import type { Title } from '$lib/api/types';
-import { selectableEpisodeCodes } from '$lib/episode-availability';
-import { wantedCode } from '$lib/tracks';
+// renumbers within a season would make counts lie. Codes come from episodeCatalogue(), the
+// same catalogue the title page selects with and a new track is seeded from, so that the
+// poller and the browser cannot disagree about what "S01E02" means or whether it is
+// downloadable.
+import { episodeCatalogue } from '$lib/episode-catalogue';
 import { buildListParams } from '$lib/tracking/preset';
 import type { TitlePayload, TrackRecord } from '$lib/tracking/types';
 import type { ItemState } from '../db';
@@ -60,16 +59,6 @@ export function diffCodes(
 	return { listed: seenNow.size, added, returned, vanished };
 }
 
-/** Listing → episode codes, in listing order, deduplicated. Non-episodes have no code. */
-function codesOf(titles: Title[]): Map<string, string | null> {
-	const out = new Map<string, string | null>();
-	for (const t of titles ?? []) {
-		const code = wantedCode(t);
-		if (code && !out.has(code)) out.set(code, t.name ?? null);
-	}
-	return out;
-}
-
 export async function detectSeries(track: TrackRecord): Promise<DetectResult> {
 	const payload = track.payload as TitlePayload;
 	// buildListParams decides which stored keys may reach a listing call: the download-only
@@ -77,25 +66,26 @@ export async function detectSeries(track: TrackRecord): Promise<DetectResult> {
 	const titles = await listTitles(
 		buildListParams(payload, track.preset) as { service: string; title_id: string }
 	);
-	const codes = codesOf(titles);
+	const catalogue = episodeCatalogue(titles);
 
 	// A listing that produces no episode codes at all, for a track that has some, is far
 	// more likely to be a service returning junk than a series being pulled entirely.
 	// Refusing to act on it costs one skipped cycle; acting on it would stamp every
 	// episode gone.
 	const stored = itemStates(track.id);
-	if (codes.size === 0 && stored.length > 0)
+	if (catalogue.codes.length === 0 && stored.length > 0)
 		throw new Error(
 			`Listing returned no episodes for ${payload.service} ${payload.title_id}; leaving ${stored.length} stored code(s) untouched.`
 		);
 
 	// Presence and notification eligibility are separate: denied is not gone.
-	const diff = diffCodes(stored, [...codes.keys()], selectableEpisodeCodes(titles));
+	const diff = diffCodes(stored, catalogue.codes, catalogue.accessible);
+	const added = new Set(diff.added);
 	if (diff.added.length || diff.returned.length || diff.vanished.length)
 		applyDetection(
 			track.id,
 			{
-				added: diff.added.map((code) => ({ code, title: codes.get(code) ?? null })),
+				added: catalogue.seed.filter((s) => added.has(s.code)),
 				returned: diff.returned,
 				vanished: diff.vanished
 			},

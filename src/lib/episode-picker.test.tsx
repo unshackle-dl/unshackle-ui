@@ -1,39 +1,36 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Title } from './api/types';
-import { episodeGroups, toggleEpisodeGroup } from './episode-picker';
+import type { Title, TitleAvailability } from './api/types';
+import { episodeCatalogue } from './episode-catalogue';
+import { toggleEpisodeGroup } from './episode-picker';
+import AvailabilityBadges from './components/AvailabilityBadges';
 import EpisodePicker from './components/EpisodePicker';
-import { wantedCode } from './tracks';
 
-const episode = (season: number, number: number, part?: number): Title => ({
+const episode = (season: number, number: number, availability?: TitleAvailability): Title => ({
 	type: 'episode',
-	id: `fake-${season}-${number}-${part}`,
+	id: `fake-${season}-${number}`,
 	name: `Episode ${number}`,
 	season,
 	number,
-	part,
 	language: null,
 	description: null,
 	date: null,
 	cover_url: null,
-	year: null
+	year: null,
+	availability
 });
 
-test('groups specials and seasons, sorts parts, and deduplicates wanted codes', () => {
-	const groups = episodeGroups([
-		episode(1, 2, 2),
-		episode(0, 1),
-		episode(1, 2, 1),
-		episode(1, 2, 1),
-		episode(2, 1)
-	]);
-	assert.deepEqual(
-		groups.map((group) => group.season),
-		[2, 1, 0]
+const render = (titles: Title[], selected: string[], unseen: string[]) =>
+	renderToStaticMarkup(
+		<EpisodePicker
+			catalogue={episodeCatalogue(titles)}
+			selected={selected}
+			onChange={() => {}}
+			unseen={new Set(unseen)}
+			renderStatus={(t) => <AvailabilityBadges title={t} />}
+		/>
 	);
-	assert.deepEqual(groups[1].episodes.map(wantedCode), ['S01E02.1', 'S01E02.2']);
-});
 
 test('season toggles merge without duplicates and deselect only that group', () => {
 	assert.deepEqual(toggleEpisodeGroup(['S02E01', 'S01E01'], ['S01E01', 'S01E02']), [
@@ -48,13 +45,10 @@ test('season toggles merge without duplicates and deselect only that group', () 
 });
 
 test('renders All and New quick-select, excludes stale selections, and uses generic search', () => {
-	const html = renderToStaticMarkup(
-		<EpisodePicker
-			titles={[episode(1, 1), episode(1, 1), episode(1, 2)]}
-			selected={['S01E01', 'S99E99', 'S01E01']}
-			onChange={() => {}}
-			unseen={new Set(['S01E02'])}
-		/>
+	const html = render(
+		[episode(1, 1), episode(1, 1), episode(1, 2)],
+		['S01E01', 'S99E99', 'S01E01'],
+		['S01E02']
 	);
 	assert.match(html, />All</);
 	assert.match(html, /New \(1\)/);
@@ -63,27 +57,30 @@ test('renders All and New quick-select, excludes stale selections, and uses gene
 	assert.equal((html.match(/aria-label="S01E01"/g) ?? []).length, 1);
 });
 
-test('optional selectable rows are excluded from counts and New', () => {
-	const html = renderToStaticMarkup(
-		<EpisodePicker
-			titles={[episode(1, 1)]}
-			selected={['S01E01']}
-			onChange={() => {}}
-			unseen={new Set(['S01E01'])}
-			selectable={() => false}
-		/>
-	);
+test('denied rows are disabled, badged, and left out of counts and New', () => {
+	const html = render([episode(1, 1, { paid: true, access: 'denied' })], ['S01E01'], ['S01E01']);
 	assert.match(html, /0 selected/);
 	assert.match(html, /disabled=""/);
+	assert.match(html, /No account access/);
 	assert.doesNotMatch(html, /New \(1\)/);
 });
 
 test('empty selection explains the all-episodes default and singular season counts', () => {
-	const html = renderToStaticMarkup(
-		<EpisodePicker titles={[episode(1, 1)]} selected={[]} onChange={() => {}} unseen={new Set()} />
-	);
+	const html = render([episode(1, 1)], [], []);
 	assert.match(html, /leave the selection empty to download all episodes/);
 	assert.match(html, /1 season · 0 selected/);
 	assert.match(html, /· 1 episode</);
 	assert.doesNotMatch(html, /1 episodes|1 seasons/);
+});
+
+test('movie denial displays a badge, while missing metadata displays none', () => {
+	assert.match(
+		renderToStaticMarkup(
+			<AvailabilityBadges
+				title={{ ...episode(1, 1, { paid: true, access: 'denied' }), type: 'movie' }}
+			/>
+		),
+		/Paid.*No account access/
+	);
+	assert.equal(renderToStaticMarkup(<AvailabilityBadges title={episode(1, 1)} />), '');
 });

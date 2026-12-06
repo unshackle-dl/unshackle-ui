@@ -1,36 +1,33 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Title } from '../api/types';
-import { episodeGroups, toggleEpisodeGroup } from '../episode-picker';
-import { wantedCode } from '../tracks';
+import type { Episode, EpisodeCatalogue } from '../episode-catalogue';
+import { toggleEpisodeGroup } from '../episode-picker';
 import { useMask } from '../stores/incognito';
 
 export default function EpisodePicker({
-	titles,
+	catalogue,
 	selected,
 	onChange,
 	unseen,
-	selectable = () => true,
 	renderStatus
 }: {
-	titles: Title[];
+	catalogue: EpisodeCatalogue;
 	selected: string[];
 	onChange: (codes: string[]) => void;
 	unseen: Set<string>;
-	selectable?: (title: Title) => boolean;
 	renderStatus?: (title: Title) => ReactNode;
 }) {
 	const mask = useMask();
-	const groups = useMemo(() => episodeGroups(titles), [titles]);
+	const groups = catalogue.seasons;
 	const [query, setQuery] = useState('');
 	const [open, setOpen] = useState<Set<number>>(
 		() => new Set(groups.length ? [groups[0].season] : [])
 	);
-	const allowed = groups.flatMap((group) =>
-		group.episodes.filter(selectable).map((t) => wantedCode(t)!)
-	);
-	const picked = new Set(selected.filter((code) => allowed.includes(code)));
-	const fresh = allowed.filter((code) => unseen.has(code));
+	const picked = new Set(catalogue.select(selected));
+	const fresh = catalogue.accessible.filter((code) => unseen.has(code));
 	const search = query.trim().toLocaleLowerCase();
+	const matches = ({ code, title }: Episode) =>
+		!search || `${code} ${title.name}`.toLocaleLowerCase().includes(search);
 	return (
 		<section aria-label="Episodes by season" className="space-y-3">
 			<div className="flex flex-wrap items-center gap-3 text-xs">
@@ -38,7 +35,11 @@ export default function EpisodePicker({
 					Episodes · {groups.length} {groups.length === 1 ? 'season' : 'seasons'} · {picked.size}{' '}
 					selected
 				</h2>
-				<button type="button" onClick={() => onChange(allowed)} className="text-accent-600">
+				<button
+					type="button"
+					onClick={() => onChange(catalogue.accessible)}
+					className="text-accent-600"
+				>
 					All
 				</button>
 				{fresh.length > 0 && (
@@ -62,11 +63,9 @@ export default function EpisodePicker({
 			/>
 			<div className="max-h-[620px] space-y-2 overflow-y-auto pr-1">
 				{groups.map(({ season, episodes }) => {
-					const visible = episodes.filter(
-						(t) => !search || `${wantedCode(t)} ${t.name}`.toLocaleLowerCase().includes(search)
-					);
+					const visible = episodes.filter(matches);
 					if (!visible.length) return null;
-					const codes = visible.filter(selectable).map((t) => wantedCode(t)!);
+					const codes = visible.filter((e) => e.accessible).map((e) => e.code);
 					const expanded = open.has(season) || !!search;
 					return (
 						<div
@@ -109,57 +108,50 @@ export default function EpisodePicker({
 									id={`season-${season}`}
 									className="divide-y divide-neutral-100 dark:divide-neutral-800"
 								>
-									{visible.map((title) => {
-										const code = wantedCode(title)!;
-										return (
-											<label
-												key={code}
-												className={`grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-3 ${picked.has(code) ? 'bg-accent-50/60 dark:bg-accent-900/10' : ''}`}
-											>
-												<input
-													type="checkbox"
-													aria-label={code}
-													disabled={!selectable(title)}
-													checked={picked.has(code)}
-													onChange={() =>
-														onChange(
-															picked.has(code)
-																? [...picked].filter((value) => value !== code)
-																: [...picked, code]
-														)
-													}
-													className="h-4 w-4 accent-accent-600"
-												/>
-												<span className="min-w-0">
-													<span className="block font-mono text-xs text-neutral-500">
-														{code}
-														{unseen.has(code) && selectable(title) && (
-															<span className="ml-2 font-sans text-amber-700">New</span>
-														)}
-													</span>
-													<span className="mt-0.5 block truncate text-sm">
-														{mask.title(title.name || `Episode ${title.number}`)}
-													</span>
+									{visible.map(({ code, title, accessible }) => (
+										<label
+											key={code}
+											className={`grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-3 ${picked.has(code) ? 'bg-accent-50/60 dark:bg-accent-900/10' : ''}`}
+										>
+											<input
+												type="checkbox"
+												aria-label={code}
+												disabled={!accessible}
+												checked={picked.has(code)}
+												onChange={() =>
+													onChange(
+														picked.has(code)
+															? [...picked].filter((value) => value !== code)
+															: [...picked, code]
+													)
+												}
+												className="h-4 w-4 accent-accent-600"
+											/>
+											<span className="min-w-0">
+												<span className="block font-mono text-xs text-neutral-500">
+													{code}
+													{unseen.has(code) && accessible && (
+														<span className="ml-2 font-sans text-amber-700">New</span>
+													)}
 												</span>
-												{renderStatus && (
-													<span className="col-start-2 flex flex-wrap gap-2">
-														{renderStatus(title)}
-													</span>
-												)}
-											</label>
-										);
-									})}
+												<span className="mt-0.5 block truncate text-sm">
+													{mask.title(title.name || `Episode ${title.number}`)}
+												</span>
+											</span>
+											{renderStatus && (
+												<span className="col-start-2 flex flex-wrap gap-2">
+													{renderStatus(title)}
+												</span>
+											)}
+										</label>
+									))}
 								</div>
 							)}
 						</div>
 					);
 				})}
 			</div>
-			{!groups.some(({ episodes }) =>
-				episodes.some(
-					(t) => !search || `${wantedCode(t)} ${t.name}`.toLocaleLowerCase().includes(search)
-				)
-			) && (
+			{!catalogue.episodes.some(matches) && (
 				<p role="status" className="text-sm text-neutral-500">
 					No matching episodes.
 				</p>
