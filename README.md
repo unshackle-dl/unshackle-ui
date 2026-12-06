@@ -39,6 +39,8 @@ npm start        # http://127.0.0.1:3000, PORT to change it
 
 Title tracking runs a sqlite store and poller inside the Node server, so this needs a **Node runtime, not a static host**, and `data/` must be writable and persist across restarts.
 
+Requires Node 22.13+ or 24+ (`engines` in `package.json`); `.nvmrc` pins 24 for development and CI.
+
 ## Configuration
 
 The browser gets its API URL and API key from the **Settings** page. Defaults can be baked in via `.env` (see `.env.example`).
