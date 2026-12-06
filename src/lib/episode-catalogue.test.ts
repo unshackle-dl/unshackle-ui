@@ -104,6 +104,15 @@ test('fresh availability removes missing and denied codes and deduplicates selec
 	assert.deepEqual(c.select(['S01E01', 'S01E02', 'S01E02', 'S01E03']), ['S01E02']);
 });
 
+test('reconcile keeps an explicit pick explicit and the empty default empty', () => {
+	const c = episodeCatalogue([episode(1), episode(2, denied), episode(3, denied)]);
+	assert.deepEqual(c.reconcile([]), []);
+	assert.deepEqual(c.reconcile(['S01E01', 'S01E02']), ['S01E01']);
+	// [] would mean "all episodes": a fully denied pick stays as picked, so nothing is selectable.
+	assert.deepEqual(c.reconcile(['S01E02', 'S01E03']), ['S01E02', 'S01E03']);
+	assert.deepEqual(c.reconcile(['S01E09']), ['S01E09']);
+});
+
 test('partial denial requires user review instead of silently submitting a subset', () => {
 	assert.throws(
 		() => episodeCatalogue([episode(1), episode(2, denied)]).confirm(['S01E01', 'S01E02']),

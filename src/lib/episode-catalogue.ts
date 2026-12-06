@@ -74,6 +74,14 @@ export function episodeCatalogue(listing: Title[]) {
 		 */
 		seed: open.map((e) => ({ code: e.code, title: e.title.name ?? null })),
 		select,
+		/**
+		 * The selection to keep after a re-list. [] means "all", so a pick whose every code is
+		 * now denied or gone stays as picked: nothing in it is selectable and Start disables.
+		 */
+		reconcile: (selected: string[]) => {
+			const kept = select(selected);
+			return kept.length ? kept : selected;
+		},
 		/** Availability changes require review; never silently submit only part of a batch. */
 		confirm(selected: string[]): string[] {
 			const current = selected.length ? select(selected) : accessible;

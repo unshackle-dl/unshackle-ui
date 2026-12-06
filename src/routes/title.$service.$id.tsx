@@ -185,6 +185,8 @@ function TitlePage() {
 
 	const catalogue = useMemo(() => episodeCatalogue(titles), [titles]);
 	const selected = catalogue.select(epSel);
+	// What Start downloads: [] means every accessible episode.
+	const pickable = epSel.length ? selected : catalogue.accessible;
 	const reloadTitles = async () => {
 		const current = await api.listTitles({
 			...coerce(svcFields, svcValues),
@@ -193,14 +195,10 @@ function TitlePage() {
 			...listTransport(advanced)
 		});
 		setRefreshed(current);
+		setEpSel((selection) => episodeCatalogue(current).reconcile(selection));
 		return current;
 	};
-	const refreshStatus = useMutation({
-		mutationFn: async () => {
-			const current = await reloadTitles();
-			setEpSel((selection) => episodeCatalogue(current).select(selection));
-		}
-	});
+	const refreshStatus = useMutation({ mutationFn: reloadTitles });
 
 	// Manual: load tracks for the selected episodes (or the first episode / movie
 	// when nothing is selected). Episode selection alone never triggers this.
@@ -295,7 +293,6 @@ function TitlePage() {
 			const now = episodeCatalogue(current);
 			const wanted = now.select(requested);
 			if (episodic) {
-				setEpSel(wanted);
 				if (!requested.length) throw new Error('No accessible episodes are available.');
 				now.confirm(requested);
 			} else if (!current.some(canSelectTitle)) {
@@ -405,6 +402,12 @@ function TitlePage() {
 									<p className="mt-2 text-xs text-neutral-400 dark:text-neutral-500">
 										S01E01.2 is part 2 of one episode. Pick any part on its own, or all of them for
 										the whole episode.
+									</p>
+								)}
+								{!pickable.length && epSel.length > 0 && (
+									<p role="status" className="mt-2 text-xs text-red-600 dark:text-red-400">
+										None of the picked episodes can be downloaded now. Pick others, or Clear to
+										download all.
 									</p>
 								)}
 								{stale && !tracks.isPending && (
@@ -578,9 +581,7 @@ function TitlePage() {
 											refreshStatus.isPending ||
 											tracks.isPending ||
 											!!tracks.error ||
-											(episodic
-												? !(epSel.length ? selected : catalogue.accessible).length
-												: !first || !canSelectTitle(first))
+											(episodic ? !pickable.length : !first || !canSelectTitle(first))
 										}
 										className="w-full sm:w-auto"
 									>
