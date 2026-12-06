@@ -33,3 +33,4 @@ vite.config.ts.timestamp-*
 # Test/scratch artifacts
 .playwright-mcp
 *.png
+!docs/setup-guide/img/*.png

@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Set up unshackle and unshackle-ui</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({ startOnLoad: true, theme: "base", securityLevel: "loose",
+      themeVariables: { darkMode: true, background: "#1c1917", primaryColor: "#292524", primaryTextColor: "#e7e5e4", primaryBorderColor: "#57534e", lineColor: "#a8a29e", edgeLabelBackground: "#1c1917", fontFamily: "ui-sans-serif, system-ui" } });
+  </script>
+  <style>
+    html { background: #0c0a09; }
+    .grid > * { min-width: 0; }
+  </style>
+  <style type="text/tailwindcss">
+    main a { @apply text-emerald-400 hover:underline; }
+    h2 { @apply font-serif text-2xl text-stone-50; }
+    .card { @apply rounded-xl border border-stone-800 bg-stone-900 p-4; }
+    .eyebrow { @apply text-xs uppercase tracking-wider text-stone-400 mb-2; }
+    .code { @apply text-sm font-mono text-stone-200 overflow-x-auto; }
+    .callout { @apply rounded-lg border border-amber-700/50 bg-amber-950/40 p-4 text-sm text-amber-200; }
+    .shot { @apply w-full rounded-xl border border-stone-800 shadow-2xl; }
+  </style>
+</head>
+<body class="bg-stone-950 text-stone-300 font-sans antialiased">
+<main class="max-w-5xl mx-auto px-6 py-14 space-y-16">
+
+  <header class="space-y-4">
+    <p class="text-xs uppercase tracking-wider text-emerald-400">Setup guide</p>
+    <h1 class="font-serif text-4xl text-stone-50">unshackle + unshackle-ui</h1>
+    <p class="text-stone-400 max-w-3xl">Run the unshackle REST API, connect the web UI to it, and optionally send logins, title listings and licences through a remote unshackle server.</p>
+    <div class="flex flex-wrap gap-2 text-xs">
+      <span class="rounded-full bg-stone-800 px-3 py-1">tested with unshackle 7.1.0</span>
+      <span class="rounded-full bg-stone-800 px-3 py-1">unshackle-ui 0.2.0</span>
+      <span class="rounded-full bg-stone-800 px-3 py-1">2026-12-06</span>
+    </div>
+    <nav class="flex flex-wrap gap-x-5 gap-y-1 pt-2 text-sm">
+      <a href="#how">How it fits</a>
+      <a href="#unshackle">1 · unshackle</a>
+      <a href="#serve">2 · The local serve</a>
+      <a href="#ui">3 · unshackle-ui</a>
+      <a href="#use">4 · First download</a>
+      <a href="#remote">5 · Remote services</a>
+      <a href="#tracking">Tracking</a>
+      <a href="#trouble">Troubleshooting</a>
+    </nav>
+  </header>
+
+  <section id="how" class="space-y-6">
+    <h2>How it fits together</h2>
+    <div class="grid md:grid-cols-2 gap-6">
+      <figure class="rounded-xl border border-stone-800 bg-stone-900 p-5 space-y-3">
+        <figcaption class="text-xs uppercase tracking-wider text-stone-400">Local: one machine does everything</figcaption>
+        <pre class="mermaid">
+flowchart LR
+  B[Browser] -->|X-Secret-Key| S[Local serve<br/>:8786]
+  B --> U[unshackle-ui<br/>:3000, dev :5173]
+  U -. tracking poller .-> S
+  S --> SV[Streaming service]
+  S --> D[(downloads/)]
+        </pre>
+      </figure>
+      <figure class="rounded-xl border border-stone-800 bg-stone-900 p-5 space-y-3">
+        <figcaption class="text-xs uppercase tracking-wider text-stone-400">Remote services: a second server logs in</figcaption>
+        <pre class="mermaid">
+flowchart LR
+  B[Browser] --> S[Local serve]
+  S -->|remote_services<br/>WebSocket session| R[Remote server]
+  R --> SV[Streaming service]
+  R -. titles, tracks,<br/>licences .-> S
+  S --> D[(downloads/)]
+  classDef remote stroke:#34d399,stroke-width:2px;
+  class R remote
+        </pre>
+      </figure>
+    </div>
+    <div class="card border-emerald-800/60 text-sm">This guide uses two names. <b>Local serve</b>: the <code>unshackle serve</code> that the UI connects to, on your machine or your own server. <b>Remote server</b>: a second <code>unshackle serve</code> that your local serve reaches through <code>remote_services</code>. The UI never connects to a remote server directly.</div>
+    <ul class="grid md:grid-cols-3 gap-4 text-sm">
+      <li class="rounded-lg border border-stone-800 p-4"><b class="text-stone-100">The browser</b> calls the local serve directly. Its URL and key live in the UI's Settings page, in that browser only.</li>
+      <li class="rounded-lg border border-stone-800 p-4"><b class="text-stone-100">The UI's Node server</b> serves the pages and runs the optional title tracker, which needs its own API URL and key.</li>
+      <li class="rounded-lg border border-stone-800 p-4"><b class="text-stone-100">A remote server</b> logs in, lists titles and tracks, and can license. The download, decryption and mux still run on the local serve.</li>
+    </ul>
+  </section>
+
+  <section id="unshackle" class="space-y-6">
+    <h2>1 · Install unshackle</h2>
+    <p>The install script installs <code class="text-emerald-300">uv</code>, unshackle and its external tools, and writes a minimal <code class="text-emerald-300">unshackle.yaml</code>.</p>
+    <div class="grid md:grid-cols-2 gap-4">
+      <div class="card">
+        <p class="eyebrow">Linux</p>
+<pre class="code"><code>git clone https://github.com/unshackle-dl/unshackle.git
+cd unshackle
+sh install.sh
+uv run unshackle env check</code></pre>
+      </div>
+      <div class="card">
+        <p class="eyebrow">Windows</p>
+<pre class="code"><code>git clone https://github.com/unshackle-dl/unshackle.git
+cd unshackle
+.\install.bat
+uv run unshackle env check</code></pre>
+      </div>
+    </div>
+    <p class="text-sm">Every required tool in <code>env check</code> (FFmpeg, FFprobe, MKVToolNix, mkvpropedit, shaka-packager) must show a green check. On Linux, setup cannot download MKVToolNix: install the <code>mkvtoolnix</code> package. macOS: <a href="https://docs.unshackle.dev/getting-started/installation/">Installation</a>.</p>
+    <ul class="list-disc pl-6 space-y-1 text-sm">
+      <li><b>Services:</b> unshackle ships no services. Put your service modules in the folder that <code>directories.services</code> names.</li>
+      <li><b>Logins:</b> put each service's cookies in <code>cookies/&lt;TAG&gt;/</code> or its login under <code>credentials</code>. See <a href="https://docs.unshackle.dev/getting-started/quickstart/">Quick Start</a>.</li>
+      <li><b>CDM:</b> import your <code>.wvd</code> / <code>.prd</code> devices during setup, or see <a href="https://docs.unshackle.dev/guide/drm-and-cdm/">DRM &amp; CDM Setup</a>.</li>
+    </ul>
+  </section>
+
+  <section id="serve" class="space-y-6">
+    <h2>2 · Start the local serve</h2>
+    <p>This is the <b>local serve</b>: the unshackle server that the UI connects to. Add an API key to <code class="text-emerald-300">unshackle.yaml</code>. The UI sends it as <code>X-Secret-Key</code> on every request.</p>
+    <div class="card">
+      <p class="eyebrow">unshackle.yaml</p>
+<pre class="code"><code>serve:
+  api_secret: "a-long-random-secret"   # the key you paste into the UI</code></pre>
+    </div>
+<pre class="card code"><code>uv run unshackle serve            # REST API + CDM endpoints on 127.0.0.1:8786
+uv run unshackle serve --api-only # REST API only
+uv run unshackle serve --no-key   # no API key: local testing only</code></pre>
+    <div class="callout">
+      A download job always licenses with the server's CDM. <code>api_secret</code> has that grant. A key under <code>serve.users</code> needs <code>server_cdm</code> for the service, or <code>/api/download</code> answers <code>FORBIDDEN</code>.
+    </div>
+    <p class="text-sm">Check it with <code>curl -H "X-Secret-Key: …" http://127.0.0.1:8786/api/health</code>. To reach it from another machine, keep it on 127.0.0.1 and add <code>--caddy</code>: Caddy ends TLS with the <code>Caddyfile</code> next to your config and forwards to the API. A key sent over plain HTTP can be read on the network. More: <a href="https://docs.unshackle.dev/dev/rest-api/authentication/">Authentication</a>, <a href="https://docs.unshackle.dev/reference/configuration/services/#serve"><code>serve</code> options</a>.</p>
+  </section>
+
+  <section id="ui" class="space-y-6">
+    <h2>3 · Install unshackle-ui</h2>
+    <div class="grid md:grid-cols-2 gap-4">
+      <div class="card">
+        <p class="eyebrow">Development</p>
+<pre class="code"><code>git clone https://github.com/unshackle-dl/unshackle-ui.git
+cd unshackle-ui
+npm install
+npm run dev        # http://localhost:5173</code></pre>
+      </div>
+      <div class="card">
+        <p class="eyebrow">Built (Node runtime, not a static host)</p>
+<pre class="code"><code>npm run build
+npm start          # http://localhost:3000
+PORT=8080 npm start</code></pre>
+      </div>
+    </div>
+    <p class="text-sm">Needs a Node version with <code>node:sqlite</code> (tested on Node 24). Optional: copy <code>.env.example</code> to <code>.env</code> to set a default API URL and key (<code>PUBLIC_UNSHACKLE_API_URL</code>, <code>PUBLIC_UNSHACKLE_API_KEY</code>). Settings overrides them per browser.</p>
+    <div class="callout">Vite builds <code>PUBLIC_UNSHACKLE_API_KEY</code> into the page's JavaScript: anyone who can open the UI can read it. Leave it empty on a shared host.</div>
+
+    <h3 class="font-serif text-xl text-stone-100 pt-4">Connect it</h3>
+    <ol class="list-decimal pl-6 space-y-1 text-sm">
+      <li>Open <b>Settings</b> from the sidebar.</li>
+      <li><b>API base URL</b>: the address of your <b>local serve</b> from step 2 (for example <code>http://localhost:8786</code>), with no <code>/api</code> on the end.</li>
+      <li><b>Secret key</b>: the local serve's <code>api_secret</code>, or empty for <code>--no-key</code>.</li>
+      <li><b>Service source</b>: keep <b>This server</b> for the local serve's own services. A remote server is picked here in step 5, not in the URL.</li>
+      <li>Click <b>Test &amp; save</b>. The <b>Server</b> panel fills in when the key works.</li>
+    </ol>
+    <img class="shot" width="1400" height="880" loading="lazy" src="img/settings.png" alt="unshackle-ui Settings page with the API base URL, secret key and service source" />
+  </section>
+
+  <section id="use" class="space-y-8">
+    <h2>4 · First download</h2>
+    <div class="grid md:grid-cols-[1fr_2fr] gap-6 items-start">
+      <div class="space-y-2 text-sm"><p class="text-xs uppercase tracking-wider text-emerald-400">Browse</p><p>Pick a service, then search or paste a title ID or URL and click <b>Open</b>. The proxy field takes a full proxy URI. A country code needs a proxy provider on the server and a <code>serve.users</code> key with <code>server_proxy: true</code>.</p></div>
+      <img class="shot" width="1400" height="880" loading="lazy" src="img/browse.jpg" alt="Browse page with the service picker and search box" />
+    </div>
+    <div class="grid md:grid-cols-[1fr_2fr] gap-6 items-start">
+      <div class="space-y-2 text-sm"><p class="text-xs uppercase tracking-wider text-emerald-400">Title</p><p>Tick episodes (an empty selection means all of them). <b>Available tracks</b> shows what the service offers for the first selected episode.</p></div>
+      <img class="shot" width="1400" height="880" loading="lazy" src="img/title.png" alt="Title page with the episode list and the available tracks" />
+    </div>
+    <div class="grid md:grid-cols-[1fr_2fr] gap-6 items-start">
+      <div class="space-y-2 text-sm"><p class="text-xs uppercase tracking-wider text-emerald-400">Download options</p><p>Click chips to pick quality, codec, range and languages. An empty row uses the default next to its label. Service options and the other <code>dl</code> flags are under the two folds. Then <b>Start download</b>.</p></div>
+      <img class="shot" width="1400" height="880" loading="lazy" src="img/title-download.png" alt="Download panel with quality, range, codec and language chips" />
+    </div>
+    <div class="grid md:grid-cols-[1fr_2fr] gap-6 items-start">
+      <div class="space-y-2 text-sm"><p class="text-xs uppercase tracking-wider text-emerald-400">Downloads</p><p>Live progress over the job's event stream. A login that needs a code or a PIN asks for it here. Cancel a job, or retry a failed one.</p></div>
+      <img class="shot" width="1400" height="880" loading="lazy" src="img/downloads.png" alt="Downloads page with a running job and its progress bar" />
+    </div>
+    <div class="grid md:grid-cols-[1fr_2fr] gap-6 items-start">
+      <div class="space-y-2 text-sm"><p class="text-xs uppercase tracking-wider text-emerald-400">History</p><p>Finished jobs and their output files, kept by the server (<code>serve.history_limit</code>).</p></div>
+      <img class="shot" width="1400" height="880" loading="lazy" src="img/history.png" alt="History page with finished jobs" />
+    </div>
+  </section>
+
+  <section id="remote" class="space-y-6">
+    <h2>5 · Remote services</h2>
+    <p>Your <b>local serve</b> asks the <b>remote server</b> to log in, list titles and tracks, and license. The local serve downloads, decrypts and muxes the media itself. The UI stays connected to the local serve. Run the same unshackle version on both servers: a remote server refuses an older client with <code>CLIENT_OUTDATED</code>.</p>
+    <ul class="list-disc pl-6 space-y-1 text-sm">
+      <li><b>Logins:</b> the local serve sends its own credentials, cookies and service cache, and the remote server logs in with them. To use accounts kept on the remote server instead, list the service in its <code>serve.server_accounts</code> and give the key <code>server_accounts</code>.</li>
+      <li><b>Region:</b> a key without <code>server_proxy</code> gets <code>INVALID_PROXY</code> when the remote server is in a different region from yours. Pick <b>No proxy</b> on Browse, give a full proxy URI, or grant <code>server_proxy: true</code>.</li>
+    </ul>
+
+    <div class="grid md:grid-cols-2 gap-4">
+      <div class="card border-emerald-800/60">
+        <p class="eyebrow text-emerald-400">Remote server · its unshackle.yaml</p>
+<pre class="code"><code>serve:
+  api_secret: "admin-secret"
+  users:
+    key-for-local-serve:
+      username: home
+      services: ["EXAMPLE"]
+      server_cdm: ["EXAMPLE"]
+      # server_accounts: ["EXAMPLE"]
+      devices: ["my_wvd"]
+      playready_devices: ["my_prd"]</code></pre>
+<pre class="code mt-3"><code>uv run unshackle serve --remote-only --caddy</code></pre>
+        <p class="mt-2 text-xs text-stone-400">The Caddyfile next to the config sets the domain and certificate, and forwards to 127.0.0.1:8786.</p>
+      </div>
+      <div class="card">
+        <p class="eyebrow">Local serve (the UI connects here) · its unshackle.yaml</p>
+<pre class="code"><code>remote_services:
+  home-server:
+    url: "https://remote.example"
+    api_key: "key-for-local-serve"
+    server_cdm: true</code></pre>
+        <p class="mt-3 text-sm"><code>server_cdm: true</code> asks for the remote server's CDM and falls back to the local serve's CDM. Unset follows the key's grant; <code>false</code> always uses the local serve's CDM. Restart the local serve after the edit (on Linux, <code>SIGHUP</code> reloads it). The name (<code>home-server</code>) is what the UI shows.</p>
+      </div>
+    </div>
+
+    <h3 class="font-serif text-xl text-stone-100 pt-2">Pick the source in the UI</h3>
+    <p class="text-sm">Keep <b>API base URL</b> on your local serve. In <b>Settings → Service source</b>, choose a remote server and save. Browse then lists that server's services, and search, titles, tracks and downloads go through it. Choose <b>This server</b> to go back to the local serve's own services.</p>
+    <img class="shot" width="1400" height="880" loading="lazy" src="img/settings-remote.png" alt="Settings page with a remote server selected as the service source" />
+    <div class="callout">
+      When the remote login needs you (an OTP, a PIN, a pair code or a QR code), the UI opens a sign-in popup. Answer it there; the title listing waits for it.
+    </div>
+    <p class="text-sm">More: <a href="https://docs.unshackle.dev/guide/remote-sessions/">Remote Sessions</a>, <a href="https://docs.unshackle.dev/reference/configuration/services/#remote_services"><code>remote_services</code> options</a>. Check the link on the local serve's machine: <code>curl -H "X-Secret-Key: &lt;local serve key&gt;" "http://127.0.0.1:8786/api/services?remote=home-server"</code> lists the remote services, each tagged with <code>"remote": "home-server"</code>.</p>
+  </section>
+
+  <section id="tracking" class="space-y-4">
+    <h2>Optional · title tracking</h2>
+    <p class="text-sm">The tracker runs in the UI's Node server and re-lists tracked titles to find new episodes. It cannot read the browser's Settings, so give it its own values, in the environment or on the Tracking page.</p>
+<p class="text-sm">Set <code>UNSHACKLE_API_URL</code> and <code>UNSHACKLE_API_KEY</code> to the local serve and its key, as in the browser. The other variables are in the <a href="https://github.com/unshackle-dl/unshackle-ui#configuration">README</a>.</p>
+  </section>
+
+  <section id="trouble" class="space-y-4">
+    <h2>Troubleshooting</h2>
+    <div class="overflow-x-auto rounded-xl border border-stone-800">
+      <table class="w-full text-sm">
+        <thead class="bg-stone-900 text-left text-xs uppercase tracking-wider text-stone-400">
+          <tr><th class="p-3">You see</th><th class="p-3">Cause and fix</th></tr>
+        </thead>
+        <tbody class="divide-y divide-stone-800">
+          <tr><td class="p-3 font-mono text-stone-100">Cannot reach the API at …</td><td class="p-3">The local serve is not running, or the URL is wrong. Use the local serve's address without <code>/api</code>; from another machine, use the <code>--caddy</code> address.</td></tr>
+          <tr><td class="p-3 font-mono text-stone-100">401 / unauthorized</td><td class="p-3">The secret key in Settings does not match the local serve's <code>api_secret</code> or one of its <code>serve.users</code> keys.</td></tr>
+          <tr><td class="p-3 font-mono text-stone-100">FORBIDDEN on download</td><td class="p-3">The key has no <code>server_cdm</code> grant for that service.</td></tr>
+          <tr><td class="p-3 font-mono text-stone-100">AUTH_FAILED … only a download job or a remote session can reach the user</td><td class="p-3">The local login needs input, and a title listing cannot ask. Start a download (Downloads asks for the code), log in once with <code>uv run unshackle dl</code> in a terminal, or use a remote server.</td></tr>
+          <tr><td class="p-3 font-mono text-stone-100">INVALID_PROXY … different region from yours</td><td class="p-3">The remote server is in another region. Pick <b>No proxy</b>, give a full proxy URI, or grant the key <code>server_proxy: true</code>.</td></tr>
+          <tr><td class="p-3 font-mono text-stone-100">Remote login fails with no account</td><td class="p-3">The local serve has no credentials or cookies for the service, and the remote server lends none. Add them on the local serve, or use <code>server_accounts</code> on the remote server.</td></tr>
+          <tr><td class="p-3 font-mono text-stone-100">CLIENT_OUTDATED</td><td class="p-3">The local serve and the remote server run different unshackle versions. Update the older one.</td></tr>
+          <tr><td class="p-3 font-mono text-stone-100">Settings warns that the tracking server polls a different host</td><td class="p-3"><code>UNSHACKLE_API_URL</code> of the UI server and the browser's API URL differ. Set them to the same serve.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="text-sm text-stone-400">Full reference: <a href="https://docs.unshackle.dev/">docs.unshackle.dev</a> · <a href="https://docs.unshackle.dev/guide/troubleshooting/">Troubleshooting</a> · <a href="https://docs.unshackle.dev/dev/rest-api/errors/">API error codes</a> · <a href="https://github.com/unshackle-dl/unshackle-ui">unshackle-ui</a>.</p>
+  </section>
+
+</main>
+</body>
+</html>
