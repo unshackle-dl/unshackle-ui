@@ -7,7 +7,9 @@ import {
 	fromPreset,
 	listTransport,
 	type Selectors,
+	serviceOptions,
 	toListParams,
+	toListTracksBody,
 	toPreset,
 	toRequest
 } from './download-intent.ts';
@@ -296,4 +298,59 @@ test('describe reads the picks out of a job, whether the server sent lists or si
 		}
 	);
 	assert.deepEqual(describe({}), noSel());
+});
+
+// --- toListTracksBody: the list-tracks call ---------------------------------
+
+const withPlugin: Field[] = [
+	...svcFields,
+	{ key: 'plugin_drm', type: 'choice', label: 'DRM plugin', choices: ['fp-plugin'] }
+];
+
+test('toListTracksBody sends nothing in dl_params while every value is at its default', () => {
+	assert.deepEqual(toListTracksBody(TARGET, intent(), withPlugin), TARGET);
+});
+
+test('toListTracksBody nests the track selection and plugin_drm in dl_params, service options flat', () => {
+	const advanced = {
+		...blankAdvanced(),
+		lang: 'orig, en',
+		v_lang: 'ja',
+		acodec: 'EC3, ddp',
+		forced_subs: true,
+		exact_lang: true,
+		profile: 'kids',
+		vbitrate: '8000' // a download-only value: not part of the listing
+	};
+	const body = toListTracksBody(
+		TARGET,
+		intent({
+			selectors: { ...noSel(), a_lang: ['en'], s_lang: ['en'] },
+			advanced,
+			svcValues: { region: 'JP', plugin_drm: 'fp-plugin' }
+		}),
+		withPlugin
+	);
+	assert.deepEqual(body, {
+		...TARGET,
+		region: 'JP',
+		profile: 'kids',
+		dl_params: {
+			lang: ['orig', 'en'],
+			v_lang: ['ja'],
+			acodec: ['EC3', 'ddp'],
+			forced_subs: true,
+			exact_lang: true,
+			plugin_drm: 'fp-plugin'
+		}
+	});
+});
+
+test('plugin_drm goes flat on a download and stays out of a title listing', () => {
+	const picked = intent({ svcValues: { plugin_drm: 'fp-plugin' } });
+	assert.deepEqual(toRequest(TARGET, picked, withPlugin), { ...TARGET, plugin_drm: 'fp-plugin' });
+	assert.deepEqual(serviceOptions(withPlugin, { region: 'JP', plugin_drm: 'fp-plugin' }), {
+		region: 'JP'
+	});
+	assert.deepEqual(toListParams(TARGET, toPreset(picked, withPlugin)), TARGET);
 });

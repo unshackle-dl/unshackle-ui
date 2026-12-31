@@ -20,11 +20,24 @@ test('cliParamToField label prefers the long --opt', () => {
 });
 
 test('serviceFields drops non-option params', () => {
-	const f = serviceFields([param({ name: 'a' }), param({ name: 'title', kind: 'argument' })]);
+	const f = serviceFields({
+		cli_params: [param({ name: 'a' }), param({ name: 'title', kind: 'argument' })]
+	});
 	assert.deepEqual(
 		f.map((x) => x.key),
 		['a']
 	);
+});
+
+test('serviceFields adds the DRM plugin flags as one plugin_drm choice of plugin ids', () => {
+	const fields = serviceFields({ cli_params: [], plugin_flags: { fairplay: 'fp-plugin' } });
+	assert.deepEqual(
+		fields.map((f) => [f.key, f.type, f.choices]),
+		[['plugin_drm', 'choice', ['fp-plugin']]]
+	);
+	assert.match(fields[0].help ?? '', /--fairplay/);
+	assert.deepEqual(coerce(fields, blankValues(fields)), {});
+	assert.deepEqual(coerce(fields, { plugin_drm: 'fp-plugin' }), { plugin_drm: 'fp-plugin' });
 });
 
 test('blankValues seeds each field at its default', () => {
@@ -54,10 +67,12 @@ test('coerce emits only values that differ from their default', () => {
 });
 
 test('coerce round-trips a real service param through the field adapter', () => {
-	const fields = serviceFields([
-		param({ name: 'bitrate', opts: ['--bitrate'], choices: ['CVBR', 'CBR'], default: 'CVBR' }),
-		param({ name: 'atmos', opts: ['--atmos'], is_flag: true, default: false })
-	]);
+	const fields = serviceFields({
+		cli_params: [
+			param({ name: 'bitrate', opts: ['--bitrate'], choices: ['CVBR', 'CBR'], default: 'CVBR' }),
+			param({ name: 'atmos', opts: ['--atmos'], is_flag: true, default: false })
+		]
+	});
 	const values = blankValues(fields);
 	assert.deepEqual(coerce(fields, values), {}); // untouched → nothing sent
 	values.bitrate = 'CBR';

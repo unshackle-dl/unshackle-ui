@@ -8,6 +8,7 @@ import Button from '$lib/components/Button';
 import Card from '$lib/components/Card';
 import EmptyState from '$lib/components/EmptyState';
 import Icon from '$lib/components/Icon';
+import SkippedTitles from '$lib/components/SkippedTitles';
 import { describe } from '$lib/download-intent';
 import { jobKind, tone } from '$lib/job';
 import { useMask } from '$lib/stores/incognito';
@@ -200,6 +201,7 @@ function History() {
 													{mask.text(e.error_message)}
 												</p>
 											)}
+											<SkippedTitles {...e} />
 										</div>
 										<div className="flex shrink-0 items-center gap-3">
 											<div className="text-right text-xs text-neutral-400 dark:text-neutral-500">

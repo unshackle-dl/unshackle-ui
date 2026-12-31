@@ -17,11 +17,13 @@ import { ADVANCED_FIELDS, blankAdvanced } from '$lib/download';
 import {
 	type DownloadIntent,
 	listTransport,
+	serviceOptions,
 	toListParams,
+	toListTracksBody,
 	toPreset,
 	toRequest
 } from '$lib/download-intent';
-import { blankValues, coerce, serviceFields, type Field } from '$lib/options';
+import { blankValues, serviceFields, type Field } from '$lib/options';
 import { profilesQuery, servicesQuery, trackQuery, tracksQuery } from '$lib/queries';
 import { getSettings, useSettings } from '$lib/config';
 import { useMask } from '$lib/stores/incognito';
@@ -148,7 +150,7 @@ function TitlePage() {
 	// On failure the section stays hidden.
 	const services = useQuery(servicesQuery);
 	const svcFields = useMemo<Field[]>(
-		() => serviceFields(services.data?.find((s) => s.tag === service)?.cli_params),
+		() => serviceFields(services.data?.find((s) => s.tag === service)),
 		[services.data, service]
 	);
 	const [svcValues, setSvcValues] = useState<OptionValues>({});
@@ -189,7 +191,7 @@ function TitlePage() {
 	const pickable = epSel.length ? selected : catalogue.accessible;
 	const reloadTitles = async () => {
 		const current = await api.listTitles({
-			...coerce(svcFields, svcValues),
+			...serviceOptions(svcFields, svcValues),
 			service,
 			title_id: titleId,
 			...listTransport(advanced)
@@ -200,9 +202,19 @@ function TitlePage() {
 	};
 	const refreshStatus = useMutation({ mutationFn: reloadTitles });
 
+	// Same service options and track selection as the download, so the listed tracks match what
+	// it resolves. Kept as text too, so that a changed option marks the listed tracks stale.
+	const listBody = useMemo(
+		() => toListTracksBody({ service, title_id: titleId }, { advanced, svcValues }, svcFields),
+		[service, titleId, advanced, svcValues, svcFields]
+	);
+	const listedWith = JSON.stringify(listBody);
+	const [loadedWith, setLoadedWith] = useState(listedWith);
+
 	// Manual: load tracks for the selected episodes (or the first episode / movie
 	// when nothing is selected). Episode selection alone never triggers this.
 	const tracks = useMutation({
+		onMutate: () => listedWith,
 		mutationFn: (sel: string[]) => {
 			const targets: Title[] =
 				episodic && sel.length
@@ -216,20 +228,13 @@ function TitlePage() {
 				targets.map(async (t): Promise<EpisodeTracks> => ({
 					code: wantedCode(t),
 					title: t,
-					tracks: await api.listTracks({
-						// Same service options the download will use, so the listed tracks
-						// match what it resolves. Transport keys below win over them.
-						...coerce(svcFields, svcValues),
-						service,
-						title_id: titleId,
-						wanted: wantedCode(t) ?? undefined,
-						...listTransport(advanced)
-					})
+					tracks: await api.listTracks({ ...listBody, wanted: wantedCode(t) ?? undefined })
 				}))
 			);
 		},
-		onSuccess: (_data, sel) => {
+		onSuccess: (_data, sel, listed) => {
 			setLoadedSel(sel);
+			setLoadedWith(listed);
 			setQualitySel([]);
 			setCodecSel([]);
 			setRangeSel([]);
@@ -428,7 +433,23 @@ function TitlePage() {
 										{trackResults.length} {trackResults.length === 1 ? 'episode' : 'episodes'}
 									</span>
 								)}
+								{/* With episodes picked, the picker refreshes their tracks. */}
+								{!selected.length && first && canSelectTitle(first) && (
+									<button
+										type="button"
+										onClick={() => tracks.mutate([])}
+										disabled={tracks.isPending}
+										className="text-xs text-accent-600 disabled:opacity-40"
+									>
+										Refresh tracks
+									</button>
+								)}
 							</div>
+							{loadedWith !== listedWith && !tracks.isPending && (
+								<p className="mt-2 text-xs text-accent-600 dark:text-accent-400">
+									Options changed. Refresh the tracks to list them with the new values.
+								</p>
+							)}
 							{first && !canSelectTitle(first) ? (
 								<p role="status" className="mt-3 text-sm text-red-600">
 									This account does not have access to this title.
@@ -709,7 +730,7 @@ function TrackDialog({
 	// produces, and seeding from it would report phantom new episodes on the first poll.
 	// Access decides what is seeded and depends on the preset's profile, so a listing that
 	// reports access is re-listed too, as the poller will list it. Older APIs cost nothing extra.
-	const svcSet = coerce(svcFields, intent.svcValues);
+	const svcSet = serviceOptions(svcFields, intent.svcValues);
 	const mustRelist = Object.keys(svcSet).length > 0;
 	const relist = mustRelist || episodeCatalogue(titles).reportsAccess;
 

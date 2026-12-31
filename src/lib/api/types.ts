@@ -36,6 +36,8 @@ export interface Service {
 	help: string;
 	cli_params: CliParam[];
 	has_search?: boolean;
+	/** The dl flag of each DRM plugin the service can license with, as {flag word: plugin id}. */
+	plugin_flags?: Record<string, string>;
 }
 
 export interface SearchResult {
@@ -179,6 +181,9 @@ export interface Job {
 	message?: string;
 	error?: string;
 	skipped_subtitles?: { id: string; language: string; title?: string | null }[];
+	// Titles left out by skip_missing, and by skip_existing (the completion archive has them).
+	skipped_titles?: { title: string; reason: string }[];
+	already_present?: { title: string }[];
 	// Set while a service waits on user input (OTP, PIN, …); answer via api.answerJob.
 	input_prompt?: string | null;
 	// Set while a service waits on an approval elsewhere (pair code, app prompt); needs no answer.
@@ -259,6 +264,9 @@ export interface HistoryEntry {
 	created_time: string;
 	completed_time: string | null;
 	output_files: string[];
+	// Absent from an entry that an older server wrote.
+	skipped_titles?: Job['skipped_titles'];
+	already_present?: Job['already_present'];
 	parameters?: { wanted?: string[]; skip_dl?: boolean; [key: string]: unknown };
 	error_message: string | null;
 }

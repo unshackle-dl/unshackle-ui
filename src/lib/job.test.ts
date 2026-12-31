@@ -86,6 +86,19 @@ test('jobView surfaces the running part from current_title', () => {
 	assert.ok(v.episodes?.wanted.includes('S01E01.2'));
 });
 
+test('jobView counts the episodes of already_present as done, and none without the field', () => {
+	const finished = {
+		status: 'completed',
+		parameters: { wanted: ['S01E01', 'S01E02'] },
+		output_files: []
+	};
+	const v = jobView(
+		job({ ...finished, already_present: [{ title: 'Example 2024 S01E02 Pilot' }] })
+	);
+	assert.deepEqual([...(v.episodes?.done ?? [])], ['S01E02']);
+	assert.deepEqual([...(jobView(job(finished)).episodes?.done ?? [])], []);
+});
+
 test('pollDelay counts the period from the last fetch', () => {
 	assert.equal(pollDelay(false, 0, 0), 2000);
 	assert.equal(pollDelay(true, 0, 0), 10_000);

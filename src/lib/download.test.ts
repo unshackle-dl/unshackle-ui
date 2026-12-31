@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { ADVANCED_FIELDS, blankAdvanced, buildAdvanced, episodeProgress } from './download.ts';
 
-// Keys the backend honors (DEFAULT_DOWNLOAD_PARAMS in unshackle/core/api/handlers.py),
-// minus the primary selectors (quality/range/wanted/a_lang/s_lang/bitrate ranges) the page handles.
+// Keys the backend honors (DL_OPTIONS in unshackle/core/dl_options.py, plus `cdm`),
+// minus the chip selectors (quality/range/wanted/a_lang/s_lang) the page handles.
 const BACKEND_HONORED = new Set([
 	'profile',
 	'vcodec',
@@ -55,7 +55,17 @@ const BACKEND_HONORED = new Set([
 	'require_video',
 	'no_attachments',
 	'adaptive_workers',
-	'download_processes',
+	'max_adaptive_workers',
+	'max_downloads',
+	'skip_missing',
+	'skip_existing',
+	'force',
+	'vbitrate_range',
+	'abitrate_range',
+	'generate_dv',
+	'sub_font',
+	'skip_subtitle_errors',
+	'license_first',
 	'continue_downloads',
 	'cdm',
 	'proxy_download',
@@ -81,6 +91,12 @@ test('every advanced field maps to a backend-honored download param', () => {
 
 test('blankAdvanced omits everything by default', () => {
 	assert.deepEqual(buildAdvanced(blankAdvanced()), {});
+});
+
+test('adaptive workers start on, as on the server, so turning them off sends false', () => {
+	assert.deepEqual(buildAdvanced({ ...blankAdvanced(), adaptive_workers: false }), {
+		adaptive_workers: false
+	});
 });
 
 test('buildAdvanced coerces types and drops empties', () => {
@@ -175,4 +191,56 @@ test('episodeProgress handles no wanted list and full completion', () => {
 	assert.equal(episodeProgress([], []), null);
 	const p = episodeProgress(['S01E01'], ['Show.S01E01.mkv']);
 	assert.equal(p?.current, null);
+});
+
+// already_present titles come in the form of str(Episode): "{title}{ year} S01E01{.part} {name}".
+const presentDone = (wanted: string[], titles?: string[]) => [
+	...(episodeProgress(wanted, [], titles)?.done ?? [])
+];
+
+test('episodeProgress counts an episode the completion archive already has', () => {
+	const p = episodeProgress(
+		['S01E01', 'S01E02', 'S01E03.2', 'S01E04'],
+		['/dl/Show.S01E01.1080p.mkv'],
+		['Show 2024 S01E02 Pilot', 'Show S01E03.2 Name', 'Show S01E40 Name']
+	);
+	assert.deepEqual([...(p?.done ?? [])], ['S01E01', 'S01E02', 'S01E03.2']);
+	assert.equal(p?.current, 'S01E04');
+});
+
+test('episodeProgress reads an already_present title in the server form, with and without year', () => {
+	assert.deepEqual(presentDone(['S01E01'], ['Example 2024 S01E01 Pilot']), ['S01E01']);
+	assert.deepEqual(presentDone(['S01E01'], ['Example S01E01 Pilot']), ['S01E01']);
+	assert.deepEqual(presentDone(['S01E01'], ['Example S01E01']), ['S01E01']); // no name
+});
+
+test('episodeProgress matches a part code only to that part in already_present', () => {
+	assert.deepEqual(presentDone(['S01E01.2'], ['Example S01E01.2 Pilot']), ['S01E01.2']);
+	assert.deepEqual(presentDone(['S01E01.2'], ['Example S01E01 Pilot']), []);
+	assert.deepEqual(presentDone(['S01E01.2'], ['Example S01E01.20 X']), []);
+	assert.deepEqual(presentDone(['S01E01.2'], ['Example S01E01.1 Pilot']), []);
+});
+
+test('episodeProgress makes no false already_present match', () => {
+	assert.deepEqual(presentDone(['S01E01'], ['Example S01E010 X']), []);
+	assert.deepEqual(presentDone(['S01E01'], ['Example S01E01.2 X']), []);
+	assert.deepEqual(presentDone(['S01E01'], ['Example S02E01 X', 'Example XS01E01 X']), []);
+	// A dated episode has no SxxEyy code in its title.
+	assert.deepEqual(presentDone(['S01E01'], ['Example 2024 2024-01-05 Pilot']), []);
+});
+
+test('episodeProgress does not count a whole episode done from its parts in already_present', () => {
+	// The archive names each part, and a title list cannot tell whether every part is in it.
+	assert.deepEqual(
+		presentDone(['S01E01'], ['Example S01E01.1 Pilot', 'Example S01E01.2 Pilot']),
+		[]
+	);
+});
+
+test('episodeProgress matches already_present case-insensitively, and takes an empty or absent list', () => {
+	assert.deepEqual(presentDone(['S01E01'], ['example s01e01 pilot']), ['S01E01']);
+	assert.deepEqual(presentDone(['s01e01.2'], ['EXAMPLE S01E01.2 PILOT']), ['s01e01.2']);
+	assert.deepEqual(presentDone(['S01E01'], []), []);
+	assert.deepEqual(presentDone(['S01E01']), []);
+	assert.equal(episodeProgress([], [], ['Example S01E01 Pilot']), null);
 });

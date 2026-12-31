@@ -144,6 +144,39 @@ const TRANSPORT_FIELDS = ADVANCED_FIELDS.filter((f) => LIST_AFFECTING_KEYS.inclu
 export const listTransport = (values: Partial<FormValues>): Record<string, unknown> =>
 	coerce(TRANSPORT_FIELDS, values);
 
+/** The service's own options of a form, without `plugin_drm`: a listing takes that only in `dl_params`. */
+export function serviceOptions(svcFields: Field[], svcValues: FormValues): Record<string, unknown> {
+	const { plugin_drm: _, ...options } = coerce(svcFields, svcValues);
+	return options;
+}
+
+// The chip picks a_lang and s_lang stay out: the chips are built from the tracks this call lists.
+const TRACK_SELECTION_FIELDS = ADVANCED_FIELDS.filter((f) =>
+	['lang', 'v_lang', 'acodec', 'forced_subs', 'exact_lang'].includes(f.key)
+);
+
+/**
+ * The `POST /api/list-tracks` body. A service can pick its manifests by the dl track selection,
+ * which this endpoint reads only from `dl_params`, so the listing sends it there to match a download.
+ */
+export function toListTracksBody(
+	target: { service: string; title_id: string },
+	intent: Pick<DownloadIntent, 'advanced' | 'svcValues'>,
+	svcFields: Field[]
+): Record<string, unknown> & { service: string; title_id: string } {
+	const { plugin_drm, ...options } = coerce(svcFields, intent.svcValues);
+	const dl_params = {
+		...coerce(TRACK_SELECTION_FIELDS, intent.advanced),
+		...(plugin_drm === undefined ? {} : { plugin_drm })
+	};
+	return {
+		...options,
+		...target,
+		...listTransport(intent.advanced),
+		...(Object.keys(dl_params).length ? { dl_params } : {})
+	};
+}
+
 /**
  * Stored with the preset, but INERT during detection: neither `apply_tvdb_order` nor the
  * enrich step runs on the listing path, so detection always sees the service's native
@@ -152,9 +185,16 @@ export const listTransport = (values: Partial<FormValues>): Record<string, unkno
  * `tvdb_order` is the sharp one. A download with it set renumbers, so a detected code
  * downloaded with it can fetch a different episode than the one detected. Nothing here fixes
  * that; it is filtered out of the listing call only so the call carries exactly what shaped
- * the result.
+ * the result. `plugin_drm` picks the licence path of a download; a title listing does not read it.
  */
-const INERT_KEYS = new Set(['tvdb_id', 'tvdb_order', 'tmdb_id', 'anilist_id', 'enrich']);
+const INERT_KEYS = new Set([
+	'tvdb_id',
+	'tvdb_order',
+	'tmdb_id',
+	'anilist_id',
+	'enrich',
+	'plugin_drm'
+]);
 
 /**
  * Build the `POST /api/list-titles` body for a tracked title.

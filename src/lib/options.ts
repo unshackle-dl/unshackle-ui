@@ -1,4 +1,4 @@
-import type { CliParam } from './api/types';
+import type { CliParam, Service } from './api/types';
 
 // Shared field model for both option forms: the advanced catalogue and service cli_params.
 
@@ -89,7 +89,22 @@ export function cliParamToField(p: CliParam): Field {
 	};
 }
 
-// Only real options (kind === 'option'), not the positional title argument.
-export function serviceFields(params: CliParam[] | undefined): Field[] {
-	return (params ?? []).filter((p) => p.kind === 'option').map(cliParamToField);
+// Only real options (kind === 'option'), not the positional title argument. The DRM plugin
+// flags of the service (`--fairplay`) follow as one choice that sends the plugin id as `plugin_drm`.
+export function serviceFields(
+	service: Pick<Service, 'cli_params' | 'plugin_flags'> | undefined
+): Field[] {
+	const fields = (service?.cli_params ?? [])
+		.filter((p) => p.kind === 'option')
+		.map(cliParamToField);
+	const flags = Object.entries(service?.plugin_flags ?? {});
+	if (flags.length)
+		fields.push({
+			key: 'plugin_drm',
+			type: 'choice',
+			label: 'DRM plugin',
+			choices: flags.map(([, id]) => id),
+			help: `License with a DRM plugin of the server (${flags.map(([word]) => `--${word}`).join(', ')})`
+		});
+	return fields;
 }

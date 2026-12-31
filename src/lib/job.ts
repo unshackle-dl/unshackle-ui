@@ -63,7 +63,11 @@ export function jobView(job: Job): JobView {
 	const active = isActive(job.status);
 	const keysOnly = isKeysOnly(job.parameters);
 	const t = tone(job.status);
-	const ep = episodeProgress(job.parameters?.wanted, job.output_files);
+	const ep = episodeProgress(
+		job.parameters?.wanted,
+		job.output_files,
+		job.already_present?.map((t) => t.title)
+	);
 	const muxing = lc(job.phase) === 'muxing';
 	return {
 		label: job.title || job.title_id || job.job_id,

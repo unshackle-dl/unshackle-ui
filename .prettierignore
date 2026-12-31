@@ -6,3 +6,8 @@ package-lock.json
 static/fonts
 src/styles
 src/routeTree.gen.ts
+# Local tool folders that git ignores only through .git/info/exclude
+.base
+.base-ast-cache
+.claude
+.playwright-mcp

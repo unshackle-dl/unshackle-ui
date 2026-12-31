@@ -423,9 +423,7 @@ function TrackCard({
 	// ...and its preset takes that remote's service options, whatever Settings is on now. Fetched
 	// on first open: a collapsed card shows none.
 	const services = useQuery({ ...servicesQueryFor(remote), enabled: expanded });
-	const svcFields = serviceFields(
-		services.data?.find((s) => s.tag === track.payload.service)?.cli_params
-	);
+	const svcFields = serviceFields(services.data?.find((s) => s.tag === track.payload.service));
 	function openInSource() {
 		if (remote === getSettings().remote) return;
 		settings.update((s) => ({ ...s, remote }));
@@ -590,7 +588,8 @@ function PresetEditor({
 		<div className="mt-4 space-y-4 border-t border-neutral-200 pt-4 dark:border-neutral-700">
 			<p className="text-xs text-neutral-500 dark:text-neutral-400">
 				The params this title is re-listed with. Transport options and the service's own cli options
-				decide which episodes are found; the rest is only stored with the series.
+				(not the DRM plugin) decide which episodes are found; the rest is only stored with the
+				series.
 			</p>
 
 			{svcFields.length > 0 && (

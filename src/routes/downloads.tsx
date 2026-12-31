@@ -11,6 +11,7 @@ import Icon from '$lib/components/Icon';
 import InputPrompt from '$lib/components/InputPrompt';
 import { Notice } from '$lib/components/JobPromptModal';
 import QrCode from '$lib/components/QrCode';
+import SkippedTitles from '$lib/components/SkippedTitles';
 import { isActive, isFinished, isQueued, jobView, pollDelay } from '$lib/job';
 import { useMask } from '$lib/stores/incognito';
 
@@ -395,6 +396,8 @@ function Downloads() {
 										{skippedLangs.join(', ')}
 									</p>
 								)}
+
+								{v.finished && <SkippedTitles {...j} />}
 
 								{v.active && j.qr && <QrCode text={j.qr} />}
 

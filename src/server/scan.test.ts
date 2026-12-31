@@ -16,7 +16,8 @@ vi.mock('./webhook', () => ({ notifyScan: vi.fn() }));
 
 import { Route as StatusRoute } from '../routes/api.tracking.status';
 import { config } from './config';
-import { createTrack, getDb, getTrack, lastScan, openScan, reapStaleScans } from './db';
+import { createTrack, getDb, getItems, getTrack, lastScan, openScan, reapStaleScans } from './db';
+import { correlateHistory } from './history';
 import { runScan } from './scan';
 import { history, listTitles } from './upstream';
 import { notifyScan } from './webhook';
@@ -134,6 +135,46 @@ describe('runScan', () => {
 
 		await expect(runScan({ trigger: 'manual' })).rejects.toThrow();
 		expect(openScan()).toBeNull();
+	});
+});
+
+describe('correlateHistory', () => {
+	const entry = (over: object) => ({
+		status: 'completed',
+		service: 'NF',
+		title_id: 'Show',
+		created_time: '2026-12-31T00:00:00+00:00',
+		completed_time: '2026-12-31T00:01:00+00:00',
+		output_files: [],
+		parameters: {},
+		...over
+	});
+
+	it('marks the codes in already_present seen, and reads an entry without the field', async () => {
+		const track = createTrack({
+			kind: 'series',
+			label: 'Show',
+			payload: { service: 'NF', title_id: 'Show' },
+			preset: {},
+			codes: [{ code: 'S01E01' }, { code: 'S01E02' }, { code: 'S01E03.2' }],
+			baseline: false,
+			owner: OWNER
+		});
+		vi.mocked(history).mockResolvedValue({
+			history: [
+				entry({
+					already_present: [{ title: 'Show 2024 S01E01 Pilot' }, { title: 'Show S01E03.2 Name' }]
+				}),
+				entry({}) // an older server: no already_present, no files
+			]
+		} as never);
+
+		expect(await correlateHistory()).toBe(2);
+		expect(getItems(track.id).map((i) => [i.code, i.seen_via])).toEqual([
+			['S01E01', 'download'],
+			['S01E02', null],
+			['S01E03.2', 'download']
+		]);
 	});
 });
 

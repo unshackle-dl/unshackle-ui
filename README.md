@@ -26,7 +26,7 @@ npm run dev      # http://localhost:5173
 Point it at a running unshackle API on the **Settings** page. On the unshackle side, `unshackle serve --no-key` for local testing.
 
 > [!NOTE]
-> Needs unshackle from `main` (newer than v5.3.0). Older builds work for search and downloads, but History, queue actions, profiles, and maintenance will fail.
+> Needs unshackle 8.0.0 or newer for the DRM plugin choice and the download options that 8.0.0 added. The advanced options show the 8.0.0 defaults: on an older build, Adaptive workers shows on but stays off. Builds older than 8.0.0 work for search and downloads; History, queue actions, profiles, and maintenance need a build newer than v5.3.0.
 
 ## Running the built app
 

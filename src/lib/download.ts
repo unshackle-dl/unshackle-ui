@@ -39,18 +39,64 @@ const GROUPS: { group: string; fields: Omit<Field, 'group'>[] }[] = [
 				type: 'int',
 				label: 'Latest N episodes',
 				help: 'Only the N newest episodes; overrides Latest episode only'
+			},
+			{
+				key: 'max_downloads',
+				type: 'int',
+				label: 'Max titles',
+				help: 'Stop the job after N titles have downloaded'
+			},
+			{
+				key: 'skip_missing',
+				type: 'bool',
+				label: 'Skip incomplete titles',
+				help: 'Skip a title that misses a required language or track and continue with the next'
+			},
+			{
+				key: 'skip_existing',
+				type: 'bool',
+				label: 'Skip existing',
+				help: 'Skip what the completion archive of this API key records as complete'
+			},
+			{
+				key: 'force',
+				type: 'bool',
+				label: 'Ignore archive',
+				help: 'Download even if the completion archive records the title'
 			}
 		]
 	},
 	{
 		group: 'Video',
-		fields: [{ key: 'vbitrate', type: 'int', label: 'Video bitrate (kbps)' }]
+		fields: [
+			{ key: 'vbitrate', type: 'int', label: 'Video bitrate (kbps)' },
+			{
+				key: 'vbitrate_range',
+				type: 'text',
+				label: 'Video bitrate range (kbps)',
+				placeholder: '6000-7000',
+				help: 'Highest bitrate in the window; not with Video bitrate'
+			},
+			{
+				key: 'generate_dv',
+				type: 'bool',
+				label: 'Generate Dolby Vision',
+				help: 'Make Dolby Vision from HDR10+ or HDR10; needs HYBRID, HDR10 or HDR10P in range'
+			}
+		]
 	},
 	{
 		group: 'Audio',
 		fields: [
 			{ key: 'acodec', type: 'csv', label: 'Audio codec', placeholder: 'AAC, EC3, AC3…' },
 			{ key: 'abitrate', type: 'int', label: 'Audio bitrate (kbps)' },
+			{
+				key: 'abitrate_range',
+				type: 'text',
+				label: 'Audio bitrate range (kbps)',
+				placeholder: '128-256',
+				help: 'Highest bitrate in the window; not with Audio bitrate'
+			},
 			{ key: 'channels', type: 'num', label: 'Channels', placeholder: '2.0, 5.1, 7.1' },
 			{ key: 'no_atmos', type: 'bool', label: 'Exclude Atmos' },
 			{ key: 'audio_description', type: 'bool', label: 'Audio description' },
@@ -81,6 +127,18 @@ const GROUPS: { group: string; fields: Omit<Field, 'group'>[] }[] = [
 			},
 			{ key: 'require_subs', type: 'csv', label: 'Require subtitle langs', placeholder: 'en, es…' },
 			{ key: 'sub_format', type: 'text', label: 'Subtitle format', placeholder: 'SRT, VTT…' },
+			{
+				key: 'sub_font',
+				type: 'text',
+				label: 'Subtitle font',
+				help: 'For subtitles converted to ASS; implies subtitle format ASS'
+			},
+			{
+				key: 'skip_subtitle_errors',
+				type: 'bool',
+				label: 'Skip failed subtitles',
+				help: 'Skip a subtitle that fails to download and keep the other tracks'
+			},
 			{ key: 'lang', type: 'csv', label: 'Video+audio lang', placeholder: 'orig, en…' },
 			{ key: 'v_lang', type: 'csv', label: 'Video lang' },
 			{
@@ -134,13 +192,14 @@ const GROUPS: { group: string; fields: Omit<Field, 'group'>[] }[] = [
 				key: 'adaptive_workers',
 				type: 'bool',
 				label: 'Adaptive workers',
-				help: 'Scale segment workers to CDN throughput, up to the workers cap'
+				help: 'Scale connections per track by the measured speed; off keeps the worker count fixed',
+				default: true
 			},
 			{
-				key: 'download_processes',
+				key: 'max_adaptive_workers',
 				type: 'int',
-				label: 'Download processes',
-				help: "Split a track's segments across processes (large batches only)"
+				label: 'Max connections per track',
+				help: 'Ceiling for adaptive workers; default is workers, else 64'
 			},
 			{
 				key: 'continue_downloads',
@@ -152,6 +211,12 @@ const GROUPS: { group: string; fields: Omit<Field, 'group'>[] }[] = [
 			{ key: 'skip_dl', type: 'bool', label: 'Keys only (skip download)' },
 			{ key: 'export', type: 'bool', label: 'Export manifest JSON' },
 			{ key: 'cdm_only', type: 'bool', label: 'CDM only for keys' },
+			{
+				key: 'license_first',
+				type: 'bool',
+				label: 'License first',
+				help: 'Get the keys of every track of a title before any track downloads'
+			},
 			{
 				key: 'all_drm',
 				type: 'bool',
@@ -240,15 +305,28 @@ function outputMatcher(code: string): (upperFile: string) => boolean {
 	return (f) => re.test(f);
 }
 
-// An episode is done once its SxxEyy code appears in an output filename.
+// An already_present title names its episode in the -w form ("Show S01E01.2 Name"), not the filename form.
+function titleMatcher(code: string): (upperTitle: string) => boolean {
+	const re = new RegExp(`(?<![0-9A-Z])${escapeRe(code.toUpperCase())}(?![0-9A-Z.])`);
+	return (t) => re.test(t);
+}
+
+/**
+ * An episode is done once its SxxEyy code appears in an output filename, or in the title of an
+ * `already_present` entry (the completion archive already has it).
+ */
 export function episodeProgress(
 	wanted: string[] | string | undefined,
-	outputFiles: string[] | undefined
+	outputFiles: string[] | undefined,
+	presentTitles: string[] = []
 ): { wanted: string[]; done: Set<string>; current: string | null } | null {
 	// The server may hand back `wanted` as a single string rather than a list.
 	const codes = Array.isArray(wanted) ? wanted : wanted ? [wanted] : [];
 	if (!codes.length) return null;
 	const files = (outputFiles ?? []).map((f) => f.toUpperCase());
-	const done = new Set(codes.filter((c) => files.some(outputMatcher(c))));
+	const present = presentTitles.map((t) => t.toUpperCase());
+	const done = new Set(
+		codes.filter((c) => files.some(outputMatcher(c)) || present.some(titleMatcher(c)))
+	);
 	return { wanted: codes, done, current: codes.find((c) => !done.has(c)) ?? null };
 }
